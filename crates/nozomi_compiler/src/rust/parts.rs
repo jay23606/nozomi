@@ -1,11 +1,16 @@
 //! The files of the Rust that a program becomes. The functions of a big program are in
 //! modules, and each module is a file: `rustc` optimizes modules at the same time, and some
 //! of its checks read a file again for every place that they look at.
+//!
+//! A debug build compiles again what has another name, module or line than the last time. So
+//! which functions are in a module, and its number, depend only on the functions near them,
+//! and the runtime has a file of its own.
 
 use super::{Output, Printer};
 use crate::ast::Span;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// A program with so many functions is one module, because that builds fast enough.
 const FEW_FUNCTIONS: usize = 250;
@@ -14,11 +19,23 @@ const FEW_FUNCTIONS: usize = 250;
 const MOST_PARTS: usize = 64;
 /// In bytes, as the others.
 const LEAST_PART: usize = 32_000;
+/// A `u32` has room for the lines of so many parts. See `LINES_OF_FILE`.
+const MOST_NUMBERS: usize = 255;
 /// `rustc` can put a smaller function than this into those that call it, also in other modules.
 const SMALL: usize = 1_500;
 
 /// Line 5 of the first part is this and 5 in the table of calls. See `runtime/calls.rs`.
 const LINES_OF_FILE: usize = 1 << 24;
+
+/// The number of a module and what is in it, or `None` for the runtime.
+pub(super) type Part = (Option<usize>, Span);
+
+/// The same for a name every time.
+fn number_of(name: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    name.hash(&mut hasher);
+    hasher.finish()
+}
 
 /// Are the functions of a program in modules, if there are so many?
 pub fn has_parts(functions: usize) -> bool {
@@ -30,15 +47,17 @@ impl Printer<'_> {
     /// after another.
     pub(super) fn divide(&mut self, functions: &[Span]) {
         let (Some(first), Some(last)) = (functions.first(), functions.last()) else { return };
-        let size: usize = (last.end - first.start).div_ceil(MOST_PARTS).max(LEAST_PART);
+        // It stays the same while a program grows a little.
+        let shares = (last.end - first.start).div_ceil(MOST_PARTS).div_ceil(LEAST_PART);
+        let size = shares.next_power_of_two() * LEAST_PART;
         let text = self.out.split_off(first.start);
         let mut now_at = vec![0; functions.len()];
 
-        for part in self.groups(&text, functions, size) {
+        for (named, part) in self.groups(&text, functions, size) {
             // `main` stays with the types: `rustc` makes better code of a program's
             // busiest loops there.
             let is_module = !part.iter().any(|i| self.program.fns[*i].name == self.program.main);
-            let n = self.parts.len();
+            let n = self.free_number(&self.program.fns[named].name);
 
             if is_module {
                 self.out.push_str(&format!("use part_{n}::*;\nmod part_{n} {{"));
@@ -62,7 +81,7 @@ impl Printer<'_> {
             }
 
             if is_module {
-                self.parts.push(start..self.out.len());
+                self.parts.push((Some(n), start..self.out.len()));
                 self.out.push_str("}\n\n");
             }
         }
@@ -75,9 +94,16 @@ impl Printer<'_> {
         spans.for_each(|s| *s = moved(s.start)..moved(s.start) + s.len());
         self.calls.iter_mut().for_each(|call| call.0 = moved(call.0));
     }
-    /// The functions of each module. If only one function calls another, they stay together:
+    /// The number of a part, from the name of a function in it.
+    fn free_number(&self, name: &str) -> usize {
+        let first = number_of(name) as usize % MOST_NUMBERS;
+        let mut numbers = (first..MOST_NUMBERS).chain(0..first);
+        let is_free = |n: &usize| self.parts.iter().all(|(number, _)| *number != Some(*n));
+        numbers.find(is_free).expect("a program has fewer parts than numbers")
+    }
+    /// The functions of each module, and the one that it gets its number from. If only one function calls another, they stay together:
     /// `rustc` can then make one of them, as it does in a small program.
-    fn groups(&self, text: &str, functions: &[Span], size: usize) -> Vec<Vec<usize>> {
+    fn groups(&self, text: &str, functions: &[Span], size: usize) -> Vec<(usize, Vec<usize>)> {
         let all = &self.program.fns;
         let numbers: HashMap<&str, usize> = all.iter().enumerate().map(|(i, f)| (f.name.as_str(), i)).collect();
         let named = |text: &str| -> Vec<usize> {
@@ -106,8 +132,8 @@ impl Printer<'_> {
         }
 
         let mut with_callees: Vec<(Vec<usize>, usize)> = vec![(Vec::new(), 0); functions.len()];
-        let mut parts: Vec<Vec<usize>> = Vec::new();
-        let mut left = 0;
+        let mut parts: Vec<(usize, Vec<usize>)> = Vec::new();
+        let mut filled = 0;
 
         // The only caller of a function was found before it.
         for i in order.into_iter().rev() {
@@ -119,20 +145,33 @@ impl Printer<'_> {
             if let Some(caller) = only.filter(|c| with_callees[*c].1 + bytes + functions[*c].len() <= size) {
                 with_callees[caller].0.append(&mut group);
                 with_callees[caller].1 += bytes;
-            } else if bytes <= left {
-                parts.last_mut().expect("it has bytes left").append(&mut group);
-                left -= bytes;
-            } else {
-                parts.push(group);
-                left = size.saturating_sub(bytes);
+                continue;
+            }
+
+            // Only the names say where a part ends, or a change here moves the ends of the next
+            // parts too. That gives parts of about `size`: each byte is an end with that chance.
+            let is_named = number_of(&all[i].name) as usize % size < bytes;
+            // `main` is alone with what only it calls, because it gets no module.
+            let is_main = all[i].name == self.program.main;
+            let is_end = is_main || is_named && filled >= size / 4 || filled + bytes > size * 3;
+
+            match parts.last_mut().filter(|_| !is_end) {
+                Some((_, part)) => {
+                    part.append(&mut group);
+                    filled += bytes;
+                }
+                None => {
+                    parts.push((i, group));
+                    filled = bytes;
+                }
             }
         }
 
         let unused = (0..functions.len()).filter(|i| callers[*i].is_empty());
 
         match parts.first_mut() {
-            Some(first) => first.extend(unused),
-            None => parts.push(unused.collect()),
+            Some((_, first)) => first.extend(unused),
+            None => parts.push((0, unused.collect())),
         }
 
         parts
@@ -147,10 +186,10 @@ impl Printer<'_> {
         };
         // Each part, its first line, and how many lines `main.rs` has less after it.
         let mut left_out = 0;
-        let parts = self.parts.iter().map(|part| {
+        let parts = self.parts.iter().map(|(number, part)| {
             let first = line_at(part.start).0;
             left_out += line_at(part.end).0 - first;
-            (part.clone(), first, left_out)
+            (part.clone(), number.map_or(0, |n| (n + 1) * LINES_OF_FILE), first, left_out)
         });
         let parts: Vec<_> = parts.collect();
 
@@ -160,11 +199,15 @@ impl Printer<'_> {
 
             match n.checked_sub(1).map(|last| &parts[last]) {
                 None => (line, column),
-                Some((part, first, _)) if at < part.end => (n * LINES_OF_FILE + line - first + 1, column),
-                Some((_, _, left_out)) => (line - left_out, column),
+                Some((part, lines, first, _)) if at < part.end => (lines + line - first + 1, column),
+                Some((.., left_out)) => (line - left_out, column),
             }
         }
     }
+}
+
+fn file_name(number: Option<usize>) -> String {
+    number.map_or("nz.rs".into(), |n| format!("part_{n}.rs"))
 }
 
 impl Output {
@@ -176,8 +219,8 @@ impl Output {
                 if self.parts.is_empty() { self.source[*start..end].into() } else { self.without_parts().into() };
             (name.to_string(), text)
         });
-        let parts = self.parts.iter().enumerate();
-        files.chain(parts.map(|(n, part)| (format!("part_{n}.rs"), self.source[part.clone()].into()))).collect()
+        let parts = self.parts.iter();
+        files.chain(parts.map(|(n, part)| (file_name(*n), self.source[part.clone()].into()))).collect()
     }
     pub(crate) fn is_divided(&self) -> bool {
         !self.parts.is_empty()
@@ -187,7 +230,7 @@ impl Output {
         let mut text = String::new();
         let mut at = 0;
 
-        for part in &self.parts {
+        for (_, part) in &self.parts {
             text.push_str(&self.source[at..part.start - 1]);
             text.push(';');
             at = part.end + 1;
@@ -199,12 +242,11 @@ impl Output {
     pub(crate) fn in_source(&self, file: &str, at: usize) -> Option<usize> {
         if let Some((_, start)) = self.files.iter().find(|f| f.0 == file) {
             // Each part before it became a `;`.
-            let after = |at: usize, part: &Span| if at < part.start { at } else { at + part.len() + 1 };
+            let after = |at: usize, (_, part): &Part| if at < part.start { at } else { at + part.len() + 1 };
             return Some(self.parts.iter().fold(start + at, after));
         }
 
-        let n: usize = file.strip_prefix("part_")?.strip_suffix(".rs")?.parse().ok()?;
-        Some(self.parts.get(n)?.start + at)
+        Some(self.parts.iter().find(|(n, _)| file_name(*n) == file)?.1.start + at)
     }
 }
 
@@ -214,12 +256,12 @@ mod tests {
 
     #[test]
     fn each_place_is_found_again() {
-        let source = "a\nmod part_0 {\nb\n}\nc\nmod part_1 {\nd\ne\n}\nf\n";
+        let source = "a\nmod part_7 {\nb\n}\nc\nmod nz {\nd\ne\n}\nf\n";
         let body = |from: &str, to: &str| source.find(from).unwrap() - 1..source.find(to).unwrap() + 2;
         let out = Output {
             source: source.into(),
             files: vec![("main.rs", 0)],
-            parts: vec![body("b\n", "b\n"), body("d\n", "e\n")],
+            parts: vec![(Some(7), body("b\n", "b\n")), (None, body("d\n", "e\n"))],
             map: vec![],
             statements: vec![],
             uses_crates: false,
@@ -228,8 +270,8 @@ mod tests {
         };
         let files = out.files();
         let texts: Vec<(&str, &str)> = files.iter().map(|(name, text)| (name.as_str(), &**text)).collect();
-        let main = "a\nmod part_0 ;\nc\nmod part_1 ;\nf\n";
-        assert_eq!(texts, [("main.rs", main), ("part_0.rs", "\nb\n"), ("part_1.rs", "\nd\ne\n")]);
+        let main = "a\nmod part_7 ;\nc\nmod nz ;\nf\n";
+        assert_eq!(texts, [("main.rs", main), ("part_7.rs", "\nb\n"), ("nz.rs", "\nd\ne\n")]);
 
         for (name, text) in &files {
             for (at, c) in text.char_indices().filter(|(_, c)| c.is_alphanumeric()) {

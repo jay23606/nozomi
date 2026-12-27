@@ -161,6 +161,79 @@ fn a_new_name_changes_only_its_function() {
     assert_eq!(changed.len(), 1, "{changed:#?}");
 }
 
+/// The 10,000 lines of `nozomi bench --compile`, where each change is in one file of a hundred
+/// lines. All but a few parts of the generated Rust stay the same, and so does their machine code.
+#[test]
+fn a_change_stays_in_its_part_of_a_big_program() {
+    let project = Project::new("parts");
+    let source = |name: &str| project.0.join("src").join(name);
+    let templates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benches/compile");
+    let part = std::fs::read_to_string(templates.join("part.nz")).unwrap().replace("EDIT", "3");
+    let write = |n: usize, text: &str| {
+        std::fs::write(source(&format!("part{n:04}.nz")), text.replace("NNNN", &format!("{n:04}"))).unwrap();
+    };
+    std::fs::copy(templates.join("shared.nz"), source("shared.nz")).unwrap();
+    (0..100).for_each(|n| write(n, &part));
+    let modules: String = (0..100).map(|n| format!("mod Part{n:04}\n")).collect();
+    let calls: String = (0..100).map(|n| format!("  sum = Part{n:04}.run{n:04} sum\n")).collect();
+    project.write(&format!("mod Shared\n{modules}\nlet main () =\n  let mut sum: u64 = 1\n{calls}  print sum\n"));
+
+    let build = || {
+        project.build_and_run();
+        let files = files_in(&project.kept()).into_iter().filter(|f| f.extension().is_some_and(|e| e == "rs"));
+        let rust: HashMap<_, _> = files.map(|f| (name_of(&f), std::fs::read_to_string(&f).unwrap())).collect();
+        (rust, project.machine_code())
+    };
+    let put = "    book.put order\n";
+    let longer: String = (0..30).map(|n| format!("    print (order.id + {n})\n")).collect();
+    let add = "impl BookNNNN\n  let add &mut self (name: String) =\n    self.by_name[name] += 1\n\n";
+    let new_type = "struct ExtraNNNN\n  n: u64\n\nlet fillNNNN";
+    let costs = "impl Priced for u16\n  let cost &self = 1\n  let label &self = \"n\"\n\nstruct BookNNNN";
+    let numbers = "    let numbers: Vector<u16> = [3, 4]\n    print (total numbers)\n";
+    let map = "    let mut seen: Map<u16, u8> = Map.new\n    seen[3] = 4\n    print seen.len\n";
+    let changes = [
+        ("a longer function", vec![(put, longer + put)]),
+        ("a method", vec![("impl BookNNNN\n", add.into()), (put, format!("{put}    book.add \"tea\"\n"))]),
+        ("a type", vec![("let fillNNNN", new_type.into()), ("% 7 + 3)", "% 7 + (ExtraNNNN { n: 3 }).n)".into())]),
+        ("a call with other types", vec![("struct BookNNNN", costs.into()), (put, format!("{numbers}{put}"))]),
+        ("a Map with other types", vec![(put, format!("{map}{put}"))]),
+    ];
+    let changed = |edits: &[(&str, String)]| {
+        edits.iter().fold(part.clone(), |text, (old, new)| {
+            assert!(text.contains(old), "{old}");
+            text.replacen(old, new, 1)
+        })
+    };
+
+    let modules = || -> Vec<String> {
+        let built = project.command().args(["--rust", "src/main.nz"]).output().unwrap();
+        assert!(built.status.success(), "{}", text(&built.stderr));
+        text(&built.stdout).split("\nmod part_").map(|part| part.split("\n}\n\n}\n").next().unwrap().into()).collect()
+    };
+    let same = modules();
+
+    for n in (5..100).step_by(10) {
+        write(n, &changed(&changes[0].1));
+        let different = modules().iter().skip(1).filter(|part| !same.contains(part)).count();
+        assert!((1..=4).contains(&different), "{different} parts are different after a change in {n}");
+        write(n, &part);
+    }
+
+    let mut before = build();
+
+    for (what, edits) in changes {
+        write(50, &changed(&edits));
+        let after = build();
+        let parts = after.0.iter().filter(|(name, text)| before.0.get(*name) != Some(text)).count();
+        let compiled = after.1.iter().filter(|(name, made)| before.1.get(*name) != Some(made)).count();
+        let (all_parts, all) = (after.0.len(), after.1.len());
+        assert!(all_parts > 30 && all > 150, "{all_parts} parts and {all} of machine code");
+        assert!(parts <= 6, "{what}: {parts} of {all_parts} parts are different");
+        assert!(compiled * 6 <= all, "{what}: {compiled} of {all} are compiled again");
+        before = after;
+    }
+}
+
 /// On a Mac, a program reads its line numbers from files that the build keeps.
 #[test]
 fn a_copy_of_an_older_program_shows_its_own_lines() {

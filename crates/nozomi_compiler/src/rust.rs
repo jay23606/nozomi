@@ -61,7 +61,7 @@ pub struct Output {
     /// Their names, and where each starts.
     pub files: Vec<(&'static str, usize)>,
     /// What is in the modules of a big program. Each is a file of its own: see `files()`.
-    parts: Vec<Span>,
+    parts: Vec<parts::Part>,
     /// Ranges of `source` and the Nozomi code they came from, inner first.
     map: Vec<(Span, Span)>,
     /// The same for whole statements. Errors name something smaller.
@@ -140,10 +140,11 @@ struct Printer<'a> {
     /// Can a program see when any value is dropped?
     sees_drops: bool,
     /// See `stored_type`.
-    stored_types: RefCell<Vec<(Ty, String)>>,
+    stored_types: RefCell<Vec<(Ty, String, String)>>,
+    stored_names: RefCell<Names>,
     has_parts: bool,
     /// See `Output::parts`.
-    parts: Vec<Span>,
+    parts: Vec<parts::Part>,
     /// Where the made code is in its crate.
     root: &'static str,
     /// For a crate that Rust code uses: see `library::Export::Type`.
@@ -260,6 +261,7 @@ impl<'a> Printer<'a> {
             rust_calls: Vec::new(),
             written: p.fns.iter().filter_map(|f| Some((f.name.as_str(), f.written.as_deref()?))).collect(),
             stored_types: RefCell::new(Vec::new()),
+            stored_names: RefCell::new(Names::default()),
             has_parts: false,
             parts: Vec::new(),
             root: "crate",
@@ -274,8 +276,10 @@ impl<'a> Printer<'a> {
             w.async_calls.insert(&f.name, calls);
         }
 
-        for (i, t) in p.types.iter().enumerate() {
-            let Ty::Named(n, _) = &t.ty else { continue };
+        let mut type_names = Names::default();
+
+        for t in p.types.iter() {
+            let Ty::Named(n, args) = &t.ty else { continue };
 
             if has_behind(p, &t.ty) {
                 w.with_behind.insert(t.ty.clone(), has_here(p, &t.ty, &mut Vec::new()));
@@ -283,8 +287,11 @@ impl<'a> Printer<'a> {
 
             // The runtime knows these by name.
             let known = !generics(&t.ty).is_empty() || n == crate::link::CORE_STRING;
-            let name =
-                if known { crate::link::short_name(n).to_string() } else { format!("{}_{i}", n.replace('.', "_")) };
+            let types = if args.is_empty() { String::new() } else { t.ty.to_string() };
+            let name = match known {
+                true => crate::link::short_name(n).to_string(),
+                false => type_names.add(&format!("{}_", n.replace('.', "_")), &types),
+            };
             w.names.insert(t.ty.clone(), name);
             w.types.insert(t.ty.clone(), t);
         }
@@ -330,16 +337,18 @@ impl<'a> Printer<'a> {
             self.divide(&functions);
         }
 
-        for (i, (t, written)) in self.stored_types.take().into_iter().enumerate() {
+        for (t, name, written) in self.stored_types.take() {
             let args: Vec<_> = ["'a".to_string()].into_iter().chain(generics(&t)).collect();
-            put!(self, "type Stored_{i}{} = {written};\n", angled(&args));
+            put!(self, "type {name}{} = {written};\n", angled(&args));
         }
 
         has_lanes
     }
     /// The module `nz`, with the `parts` that not every one has.
     fn runtime(&mut self, parts: &[&str], has_lanes: bool) {
-        self.out.push_str("mod nz {\n");
+        self.out.push_str("mod nz {");
+        let start = self.out.len();
+        self.out.push('\n');
 
         let lanes = if has_lanes {
             lanes_used(&self.out)
@@ -391,6 +400,11 @@ impl<'a> Printer<'a> {
         }
 
         self.out.push_str(&lanes);
+
+        if self.has_parts {
+            self.parts.push((None, start..self.out.len()));
+        }
+
         self.out.push_str("}\n");
     }
     fn output(self, files: Vec<(&'static str, usize)>) -> Output {
@@ -550,17 +564,17 @@ impl<'a> Printer<'a> {
     /// The name of a type for stored functions, because Rust knows no `Fn() -> &'_ String`.
     fn stored_type(&self, t: &Ty, here: &str, written: impl Fn() -> String) -> String {
         let types = generics(t);
-        let known = self.stored_types.borrow().iter().position(|s| s.0 == *t);
+        let known = self.stored_types.borrow().iter().find(|s| s.0 == *t).map(|s| s.1.clone());
 
-        let i = known.unwrap_or_else(|| {
+        let name = known.unwrap_or_else(|| {
             let written = written();
-            let mut all = self.stored_types.borrow_mut();
-            all.push((t.clone(), written));
-            all.len() - 1
+            let name = self.stored_names.borrow_mut().add("Stored_", &t.to_string());
+            self.stored_types.borrow_mut().push((t.clone(), name.clone(), written));
+            name
         });
 
         let args: Vec<_> = [here.to_string()].into_iter().chain(types).collect();
-        format!("Stored_{i}{}", angled(&args))
+        format!("{name}{}", angled(&args))
     }
     /// The type of a Vector's items as if their borrows lasted forever, which
     /// `nz::Borrows` needs. None if there are no borrows in them.

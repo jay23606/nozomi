@@ -14,7 +14,7 @@ impl Lowerer<'_> {
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
         let x = self.expr(value, None);
         let x = self.take(x);
-        let (core, ret) = (self.fresh_function(crate::link::short_name(name)), x.ty.clone());
+        let (core, ret) = (self.function_name(crate::link::short_name(name), ""), x.ty.clone());
         let constant = self.settled(&x, false);
         let listed = ListedFn { constant, ..ListedFn::new(core, vec![], ret, span) };
 

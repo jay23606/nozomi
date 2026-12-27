@@ -189,8 +189,8 @@ struct Lowerer<'a> {
     /// The types that become a `dyn`, and which.
     dyns: Vec<(Ty, Ty)>,
     counter: usize,
-    /// How many functions have each name.
-    functions: HashMap<String, usize>,
+    /// The names of the functions.
+    functions: Names,
     /// The expression whose type was asked for last.
     at: Span,
     /// Where each variable gets its name.
@@ -306,7 +306,7 @@ fn lower_from<'a>(
         known_types: HashSet::new(),
         dyns: Vec::new(),
         counter: 0,
-        functions: HashMap::new(),
+        functions: Names::default(),
         at: 0..0,
         bound: HashMap::new(),
         copied_parts: HashSet::new(),
@@ -409,7 +409,7 @@ fn lower_from<'a>(
         l.types.clear();
         l.known_types.clear();
         l.counter = 0;
-        l.functions.clear();
+        l.functions = Names::default();
         let (mut program, used) = l.program(main, &tests, &roots, listed);
 
         if !l.changed {
@@ -581,12 +581,10 @@ impl<'a> Lowerer<'a> {
         self.counter += 1;
         format!("{}_{}", name.replace('.', "_"), self.counter)
     }
-    /// A name for a function. With the `0`, no variable has the same: `total_01`.
-    fn fresh_function(&mut self, name: &str) -> String {
-        let name = name.replace('.', "_");
-        let number = self.functions.entry(name.clone()).or_default();
-        *number += 1;
-        format!("{name}_0{number}")
+    /// A name for a function, or for a method or a generic one `of` some types. With the `0`, no
+    /// variable has the same: `total_01`.
+    fn function_name(&mut self, name: &str, of: &str) -> String {
+        self.functions.add(&format!("{}_0", name.replace('.', "_")), of)
     }
 }
 
