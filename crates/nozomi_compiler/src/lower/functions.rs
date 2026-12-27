@@ -461,7 +461,15 @@ impl<'a> Lowerer<'a> {
             Some(tn) if crate::link::is_single(tn) => {
                 format!("{}_{}", crate::link::short_name(tn).to_lowercase(), def.name)
             }
-            _ => self.fresh_function(&def.name),
+            of => {
+                let mut of = of.clone().unwrap_or_default();
+
+                if !subst.vars.is_empty() || !subst.params.is_empty() {
+                    of += &format!("{:?}", (&key.1, &key.2, &key.3));
+                }
+
+                self.function_name(&def.name, &of)
+            }
         };
 
         self.names.insert(key.clone(), name.clone());

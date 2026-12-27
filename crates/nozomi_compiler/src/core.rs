@@ -16,8 +16,28 @@ use crate::lower::source_name;
 use crate::rust_crates::{Crates, RustFn, RustTy};
 use crate::Whole;
 use std::borrow::Borrow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::hash::Hash;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+/// Names for the generated Rust. A name says what something is, and not how many came before it.
+/// So a change of the program gives new names only to what changed, and a debug build compiles
+/// only that again.
+#[derive(Default)]
+pub struct Names(HashSet<String>);
+
+impl Names {
+    /// `start` with a number: 1, or one for the types that it is `of`. It is higher if that is
+    /// taken.
+    pub fn add(&mut self, start: &str, of: &str) -> String {
+        let mut hasher = DefaultHasher::new();
+        of.hash(&mut hasher);
+        let first = if of.is_empty() { 1 } else { hasher.finish() % 1_000_000 };
+        let mut names = (first..).map(|number| format!("{start}{number}"));
+        let name = names.find(|name| !self.0.contains(name)).expect("there is always a higher number");
+        self.0.insert(name.clone());
+        name
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Ty {
@@ -193,22 +213,22 @@ pub struct Program {
     /// The types of Rust crates it uses, and those crates.
     pub rust_types: Vec<Ty>,
     /// The names of Rust types that hold a borrow: `Rust.regex.Match`.
-    pub lent_types: std::collections::HashSet<String>,
+    pub lent_types: HashSet<String>,
     pub crates: Crates,
     /// Checked access to an item by key, supplied by the library.
     pub index_places: HashMap<Ty, String>,
     /// The Maps that a `HashMap` turns into, and the `insert` of each.
     pub filled_maps: HashMap<Ty, String>,
     /// The types with a Rust derive that Rust sees values of.
-    pub twins: std::collections::HashSet<Ty>,
+    pub twins: HashSet<Ty>,
     /// The borrows in the type of each name that has any, by where it is
     /// written.
     pub borrows: HashMap<usize, crate::ast::Type>,
     /// Stored signatures that need an exclusive borrow when called.
-    pub changing_stored: std::collections::HashSet<Ty>,
+    pub changing_stored: HashSet<Ty>,
     /// The functions of the library that can refuse what they get. The error is then at
     /// the call, so each call says where it is.
-    pub refusing: std::collections::HashSet<String>,
+    pub refusing: HashSet<String>,
     /// The methods that a call has to borrow only some fields for.
     pub own_fields: MethodFields,
     /// Code that could be simpler (`lint/`).
