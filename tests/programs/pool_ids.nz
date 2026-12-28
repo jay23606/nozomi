@@ -1,0 +1,39 @@
+use Nozomi.Pool
+use Nozomi.Pool.Id
+
+struct Node
+  name: String
+  next: Id<Node>?
+
+let main () =
+  let mut nodes = Pool.new
+
+  for id in nodes.ids
+    print nodes[id].name
+
+  for name in ["a", "b", "c"]
+    _ = nodes.add (Node { name: name, next: None })
+
+  // Every node links to the one before it.
+  let mut before = None
+
+  for id in nodes.ids
+    nodes[id].next = before
+    nodes[id].name.push '!'
+    before = Some id
+
+  while before.is_some
+    let id = before.unwrap
+    print nodes[id].name
+    before = nodes[id].next
+
+  // What the loop adds isn't seen by it.
+  for id in nodes.ids
+    let name = nodes[id].name.clone
+    _ = nodes.add (Node { name, next: Some id })
+
+  print nodes.len
+
+  let linked: Vector<_> = nodes.ids |> .filter (fun id -> nodes[id].next.is_some) |> .collect
+  print linked.len
+  print nodes[linked[linked.len - 1]].name

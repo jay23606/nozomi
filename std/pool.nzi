@@ -12,3 +12,6 @@ impl Pool<T>
   val len : &self -> usize
   /// The items in the order they were added, for a loop or a chain.
   val iter : &self -> PoolItems<T>
+  /// The ids in the same order. The loop can change the pool, and doesn't see what is
+  /// added in it: `for id in nodes.ids`.
+  val ids : &self -> PoolIds<T>
