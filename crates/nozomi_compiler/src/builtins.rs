@@ -26,7 +26,7 @@ pub type Span = std::ops::Range<usize>;
 pub const STAND_INS: &[&str] = &[
     "print x", "eprint x", "log x", "drop x", "replace &mut x y",
     "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push clear contains starts_with ends_with split replace repeat find find_from parse_base get",
-    "Vector: len is_empty pop first last clone share sum count max min reverse reversed sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with extend take skip",
+    "Vector: len is_empty pop first last last_mut clone share sum count max min reverse reversed sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with extend take skip",
     "Map: len is_empty keys values clone get get_mut insert remove contains_key",
     "integers: abs pow min max; floats: sqrt abs floor ceil round ieee_eq min max mul_add total_cmp; char: is_digit is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit lower upper",
     "Option: is_some is_none unwrap expect unwrap_or unwrap_or_else map; Result: is_ok is_err unwrap expect unwrap_or map map_err",
@@ -619,6 +619,7 @@ const ZERO_ARG: &[&str] = &[
     "list.len",
     "list.is_empty",
     "list.pop",
+    "list.last_mut",
     "list.first",
     "list.last",
     "list.clone",
@@ -1291,6 +1292,11 @@ pub fn call<'a>(
             let Value::List(l) = &r else { unreachable!() };
             let v = l.borrow_mut().pop();
             Ok(Value::option(v))
+        }
+        "list.last_mut" => {
+            let Value::List(l) = &r else { unreachable!() };
+            let last = l.borrow().len().checked_sub(1);
+            Ok(Value::option(last.map(|i| Value::Lent(Rc::new(Slot::Place(Container::List(l.clone()), i))))))
         }
         "list.first" => Ok(Value::option(match &r {
             Value::List(l) => l.borrow().first().cloned(),

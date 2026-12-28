@@ -25,6 +25,7 @@ let main () =
   print 2.5.to_i
   print "--a".trimStartMatches
   print xs.lastMut
+  print xs.firstMut
   print xs.to_vector
   print (xs.first).filter
   print (xs.first).is_some_and

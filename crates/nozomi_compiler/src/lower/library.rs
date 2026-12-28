@@ -436,8 +436,8 @@ impl<'a> Lowerer<'a> {
                 let (start, end) = (self.arg_as(&a(1), &usize_), self.arg_as(&a(2), &usize_));
                 return std("vector.append", vec![v, from, start, end], Ty::Unit);
             }
-            "push" | "insert" | "remove" | "swap" | "split_off" | "pop" | "reverse" | "sort" | "extend" | "sort_by"
-            | "sort_with" => {
+            "push" | "insert" | "remove" | "swap" | "split_off" | "pop" | "last_mut" | "reverse" | "sort"
+            | "extend" | "sort_by" | "sort_with" => {
                 let v = self.borrow_mut(recv);
                 return match name {
                     "push" => {
@@ -461,6 +461,8 @@ impl<'a> Lowerer<'a> {
                         std("vector.split_off", vec![v, i], vector(t))
                     }
                     "pop" => self.core_vector("pop", vec![v], option(t), span),
+                    "last_mut" if matches!(t, Ty::RefMut(_)) => std("vector.last_held", vec![v], option(t)),
+                    "last_mut" => self.core_vector("last_mut", vec![v], option(place_of(t)), span),
                     "reverse" => self.core_vector("reverse", vec![v], Ty::Unit, span),
                     "sort" if matches!(t, Ty::Int(_) | Ty::Char) => std("vector.sort_numbers", vec![v], Ty::Unit),
                     "sort" => std("vector.sort", vec![v], Ty::Unit),

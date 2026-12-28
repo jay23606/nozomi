@@ -39,6 +39,11 @@ impl Vector<T>
     // SAFETY: the slot was filled, and `count` no longer covers it.
     Some (unsafe self.block.take self.count)
 
+  let last_mut &mut self : &mut T? =
+    return None if self.is_empty
+    // SAFETY: the last slot is filled, and the borrow can't outlive the Vector.
+    Some (unsafe &mut *(self.block.slots.add (self.count - 1)))
+
   /// An item, also one of a literal, where the Block has the size 0.
   unsafe let at &self (i: usize) : &T =
     Intrinsics.debug_check (i < self.count)

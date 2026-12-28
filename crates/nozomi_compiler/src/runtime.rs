@@ -1193,6 +1193,8 @@ pub fn vector_swap<T>(v: &mut Vector<T>, i: usize, j: usize, at: &str) {
     let (i, j) = (index(i, v.len(), at), index(j, v.len(), at));
     super::vector_swap(v, i, j)
 }
+/// What the last item borrows.
+pub fn vector_last_held<'a, T: ?Sized>(v: &'a mut Vector<&mut T>) -> Option<&'a mut T> { v.last_mut().map(|item| &mut **item) }
 pub fn vector_split_off<T>(v: &mut Vector<T>, i: usize, at: &str) -> Vector<T> {
     if i > v.len() { trap(&format!("index {i} is out of bounds for length {}", v.len()), at) }
     super::vector_split_off(v, i)
