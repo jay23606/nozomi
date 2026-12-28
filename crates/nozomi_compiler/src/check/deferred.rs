@@ -35,7 +35,8 @@ impl<'a> Checker<'a> {
             .deferred
             .iter()
             .filter_map(|d| match d {
-                Deferred::Member { recv, span, .. } => match self.resolve(recv) {
+                Deferred::Member { recv, span, .. } | Deferred::Impl { ty: recv, span, .. } => match self.resolve(recv)
+                {
                     Ty::Var(v) if self.vars[v as usize].kind == Kind::Float => Some((recv.clone(), span.clone())),
                     _ => None,
                 },

@@ -1,0 +1,15 @@
+trait Named
+  val name : &self -> String
+
+impl Named for f32
+  let name &self = "f32"
+
+impl Named for u8
+  let name &self = "u8"
+
+let name_of<T: Named> (item: T) = item.name
+
+let main () =
+  let single: f32 = 1.5
+  print (name_of single)
+  print (name_of 2.5)
