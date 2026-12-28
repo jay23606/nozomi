@@ -735,6 +735,45 @@ fn a_name_that_is_not_utf_8() {
     assert_eq!(shown, expected);
 }
 
+/// `odd` is a link with a plain name to a folder without one.
+const ODD_FOLDER: &str = r##"
+let show (why: Io.Error) =
+  let text = "#{why}"
+  let parts = text.split "/"
+  print "#{parts[0]} … #{parts[parts.len - 1]}"
+
+let main () =
+  if !(Fs.exists "odd") then
+    print "none"
+    return Ok ()
+
+  let Err why = Path.canonicalize "odd" else return Ok (print "it has a name")
+  show why
+  try Fs.write "odd/file" "found"
+  try Env.set_current_dir "odd"
+  let Err why = Env.current_dir else return Ok (print "it has a name")
+  show why
+  let text = try Fs.read "file"
+  print text
+"##;
+
+#[test]
+fn a_folder_whose_name_is_not_utf_8() {
+    let is_there = std::cell::Cell::new(false);
+    let shown = works("odd-folder", ODD_FOLDER, |work| {
+        let name = OsStr::from_bytes(b"caf\xe9");
+        // macOS refuses such a name.
+        is_there.set(std::fs::create_dir(work.join(name)).is_ok());
+
+        if is_there.get() {
+            symlink(name, work.join("odd")).unwrap();
+        }
+    });
+    let why = "the path \" … caf\\xE9\" isn't valid UTF-8\n";
+    let expected = if is_there.get() { format!("{why}{why}found\n") } else { "none\n".into() };
+    assert_eq!(shown, expected);
+}
+
 /// Every text of up to six of these characters, in `Path` and in Rust.
 #[test]
 fn paths_have_the_parts_that_rust_gives_them() {
