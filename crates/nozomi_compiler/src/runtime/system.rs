@@ -325,7 +325,7 @@ pub fn set_current_dir(path: &str) -> Answer<()> {
 // ---- other programs
 
 /// The code or the signal it ended with, its output and its errors.
-pub type Ended = (Option<i32>, Option<i32>, String, String);
+pub type Ended<T> = (Option<i32>, Option<i32>, T, T);
 
 pub fn run<'a>(
     program: &str,
@@ -333,7 +333,24 @@ pub fn run<'a>(
     dir: &str,
     vars: impl Iterator<Item = (&'a str, &'a str)>,
     input: &str,
-) -> Answer<Ended> {
+) -> Answer<Ended<String>> {
+    let (code, signal, stdout, stderr) = run_bytes(program, args, dir, vars, input.as_bytes())?;
+    let text = |bytes: Vec<u8>| {
+        String::from_utf8(bytes).map_err(|_| format!("`{program}` printed something that isn't valid UTF-8"))
+    };
+    Ok((code, signal, text(stdout)?, text(stderr)?))
+}
+pub fn cannot_run(program: &str, e: io::Error) -> String {
+    format!("cannot run `{program}`: {e}")
+}
+/// A program that isn't started yet, and whose output goes into pipes.
+pub fn command<'a>(
+    program: &str,
+    args: impl Iterator<Item = &'a str>,
+    dir: &str,
+    vars: impl Iterator<Item = (&'a str, &'a str)>,
+    has_input: bool,
+) -> Answer<Command> {
     // The system says only "not found", for the program and the folder alike.
     if !about(dir, fs::metadata(dir))?.is_dir() {
         return Err(format!("{dir}: this isn't a folder"));
@@ -341,7 +358,7 @@ pub fn run<'a>(
 
     let mut command = Command::new(program);
     command.args(args).current_dir(dir).stdout(Stdio::piped()).stderr(Stdio::piped());
-    command.stdin(if input.is_empty() { Stdio::null() } else { Stdio::piped() });
+    command.stdin(if has_input { Stdio::piped() } else { Stdio::null() });
 
     for (name, value) in vars {
         if name.is_empty() || name.contains('=') {
@@ -351,21 +368,28 @@ pub fn run<'a>(
         command.env(name, value);
     }
 
-    let failed = |e: io::Error| format!("cannot run `{program}`: {e}");
+    Ok(command)
+}
+pub fn run_bytes<'a>(
+    program: &str,
+    args: impl Iterator<Item = &'a str>,
+    dir: &str,
+    vars: impl Iterator<Item = (&'a str, &'a str)>,
+    input: &[u8],
+) -> Answer<Ended<Vec<u8>>> {
+    let failed = |e| cannot_run(program, e);
+    let mut command = command(program, args, dir, vars, !input.is_empty())?;
     let mut child = command.spawn().map_err(failed)?;
     let stdin = child.stdin.take();
     // It may print a lot before it has read everything.
     let out = std::thread::scope(|threads| {
         if let Some(mut stdin) = stdin {
             // It is fine if the program doesn't read all of it.
-            threads.spawn(move || drop(stdin.write_all(input.as_bytes())));
+            threads.spawn(move || drop(stdin.write_all(input)));
         }
 
         child.wait_with_output()
     });
     let out = out.map_err(failed)?;
-    let text = |bytes: Vec<u8>| {
-        String::from_utf8(bytes).map_err(|_| format!("`{program}` printed something that isn't valid UTF-8"))
-    };
-    Ok((out.status.code(), out.status.signal(), text(out.stdout)?, text(out.stderr)?))
+    Ok((out.status.code(), out.status.signal(), out.stdout, out.stderr))
 }

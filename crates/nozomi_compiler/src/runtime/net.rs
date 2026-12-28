@@ -46,13 +46,13 @@ impl Socket {
     /// The system tells about it until its file is closed. It stays at one
     /// place until then.
     fn new(file: OwnedFd, peer: Option<SocketAddr>, is_ready: bool) -> io::Result<Rc<Socket>> {
-        Socket::watched(file, true, true, peer, is_ready)
+        Socket::watched(file, true, true, peer, is_ready, &[READ, WRITE])
     }
-    fn watched(file: OwnedFd, closes: bool, can_end: bool, peer: Option<SocketAddr>, is_ready: bool) -> io::Result<Rc<Socket>> {
+    fn watched(file: OwnedFd, closes: bool, can_end: bool, peer: Option<SocketAddr>, is_ready: bool, sides: &[usize]) -> io::Result<Rc<Socket>> {
         let file = ManuallyDrop::new(file);
         let end = || End { is_ready: Cell::new(is_ready), is_over: Cell::new(false), waiting: RefCell::default() };
         let socket = Rc::new(Socket { file, closes, can_end, peer, ends: [end(), end()] });
-        EVENTS.with(|events| events.watch(&socket))?;
+        EVENTS.with(|events| events.watch(&socket, sides))?;
         HERE.with(|h| h.look.set(Some(|time| EVENTS.with(|events| events.look(time)))));
         Ok(socket)
     }
@@ -73,29 +73,8 @@ impl Socket {
         end.is_over.set(end.is_over.get() || is_over && self.can_end);
         end.waiting.take().iter().for_each(wake);
     }
-    /// Waits until one of the ends may be ready.
-    async fn ready(&self, side: usize) -> Result<(), Problem> {
-        let end = &self.ends[side];
-
-        if end.is_ready.get() {
-            return Ok(());
-        }
-
-        HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() + 1));
-        let why = pause(None, || {
-            let mut waiting = end.waiting.borrow_mut();
-            let task = task();
-
-            if !end.is_ready.get() && !waiting.iter().any(|t| Rc::ptr_eq(t, &task)) {
-                waiting.push(task);
-            }
-
-            end.is_ready.get()
-        })
-        .await;
-        HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() - 1));
-        stopped(why)
-    }
+    /// Waits until one of its ends may be ready.
+    async fn ready(&self, side: usize) -> Result<(), Problem> { ready(&[&self.ends[side]]).await }
     /// Tries `work` whenever it can go on, until it has a result.
     async fn attempt<T>(&self, side: usize, mut work: impl FnMut() -> io::Result<T>) -> Result<T, Problem> {
         let limits = HERE.with(|h| h.limits.borrow().clone());
@@ -106,13 +85,10 @@ impl Socket {
             self.ready(side).await?;
 
             match work() {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    self.is_empty(side);
-
-                    if side == WRITE {
-                        EVENTS.with(|events| events.watch_room(self))?;
-                    }
-                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => match side {
+                    WRITE => self.is_full()?,
+                    _ => self.is_empty(side),
+                },
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 result => return result.map_err(Problem::from),
             }
@@ -123,6 +99,40 @@ impl Socket {
         let end = &self.ends[side];
         end.is_ready.set(end.is_over.get());
     }
+    /// The next event is room to write.
+    fn is_full(&self) -> io::Result<()> {
+        self.is_empty(WRITE);
+        EVENTS.with(|events| events.watch_room(self))
+    }
+}
+
+/// Waits until one of these may be ready.
+async fn ready(ends: &[&End]) -> Result<(), Problem> {
+    if ends.iter().any(|end| end.is_ready.get()) {
+        return Ok(());
+    }
+
+    HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() + 1));
+    let why = pause(None, || {
+        if ends.iter().any(|end| end.is_ready.get()) {
+            return true;
+        }
+
+        let task = task();
+
+        for end in ends {
+            let mut waiting = end.waiting.borrow_mut();
+
+            if !waiting.iter().any(|t| Rc::ptr_eq(t, &task)) {
+                waiting.push(task.clone());
+            }
+        }
+
+        false
+    })
+    .await;
+    HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() - 1));
+    stopped(why)
 }
 
 // ---- problems
@@ -195,7 +205,7 @@ fn here(listener: &Listener) -> io::Result<Rc<Socket>> {
         }
 
         let file = unsafe { OwnedFd::from_raw_fd(listener.socket.as_raw_fd()) };
-        let socket = Socket::watched(file, false, true, None, true)?;
+        let socket = Socket::watched(file, false, true, None, true, &[READ, WRITE])?;
         all.borrow_mut().push((listener.number, socket.clone()));
         Ok(socket)
     })
@@ -319,7 +329,7 @@ pub fn net_bind(address: Str<'_>) -> *mut u8 {
     let make = || {
         let socket = UdpSocket::bind(address.0)?;
         socket.set_nonblocking(true)?;
-        Socket::watched(socket.into(), true, false, None, true)
+        Socket::watched(socket.into(), true, false, None, true, &[READ, WRITE])
     };
     given(make().map_err(|e| of_address(address.0, e)))
 }
@@ -400,8 +410,9 @@ impl Events {
 
         Ok(self.queue.get().expect("it was just made").as_raw_fd())
     }
-    fn watch(&self, socket: &Rc<Socket>) -> io::Result<()> {
-        events::watch(self.queue()?, socket.file.as_raw_fd(), Rc::as_ptr(socket), socket.ends[WRITE].is_ready.get())
+    fn watch(&self, socket: &Rc<Socket>, sides: &[usize]) -> io::Result<()> {
+        let has_room = socket.ends[WRITE].is_ready.get();
+        events::watch(self.queue()?, socket.file.as_raw_fd(), Rc::as_ptr(socket), sides, has_room)
     }
     fn watch_room(&self, socket: &Socket) -> io::Result<()> { events::watch_room(self.queue()?, socket.file.as_raw_fd(), socket) }
     fn forget(&self, socket: &Socket) {
@@ -446,9 +457,12 @@ mod events {
     }
 
     pub fn queue() -> io::Result<OwnedFd> { checked(unsafe { kqueue() }).map(|q| unsafe { OwnedFd::from_raw_fd(q) }) }
-    pub fn watch(queue: i32, file: i32, socket: *const Socket, has_room: bool) -> io::Result<()> {
-        add(queue, file, FOR_READ, ADD_AND_CLEAR, socket)?;
-        if has_room { Ok(()) } else { watch_room(queue, file, socket) }
+    pub fn watch(queue: i32, file: i32, socket: *const Socket, sides: &[usize], has_room: bool) -> io::Result<()> {
+        sides.iter().try_for_each(|side| match *side {
+            READ => add(queue, file, FOR_READ, ADD_AND_CLEAR, socket),
+            _ if has_room => Ok(()),
+            _ => watch_room(queue, file, socket),
+        })
     }
     /// The event comes at once if there is room by now.
     pub fn watch_room(queue: i32, file: i32, socket: *const Socket) -> io::Result<()> {
@@ -499,7 +513,8 @@ mod events {
     pub fn queue() -> io::Result<OwnedFd> {
         checked(unsafe { epoll_create1(0x80000) }).map(|q| unsafe { OwnedFd::from_raw_fd(q) })
     }
-    pub fn watch(queue: i32, file: i32, socket: *const Socket, _has_room: bool) -> io::Result<()> {
+    /// The side that a pipe doesn't have gives no events.
+    pub fn watch(queue: i32, file: i32, socket: *const Socket, _sides: &[usize], _has_room: bool) -> io::Result<()> {
         let mut event = Event { what: IN | OUT | PEER_DONE | ONLY_NEW, socket: socket as u64 };
         checked(unsafe { epoll_ctl(queue, 1, file, &mut event) }).map(|_| ())
     }

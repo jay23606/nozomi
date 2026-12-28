@@ -888,6 +888,132 @@ error a file: this isn't a folder
     assert_eq!(said(&out), expected);
 }
 
+const RAW_OUTPUT: &str = r##"
+let main () =
+  let output = try Process.run_bytes "sh" ["-c", "printf '\\377\\000a'; printf '\\376' >&2; exit 3"]
+  print "#{output:?} #{output.is_ok}"
+
+  let mut all: Vector<u8> = (0..255).map (fun n -> n)
+  all.push 255
+  let same = try Process.run_bytes "cat" [] ~input:all
+  assert same.is_ok && same.stdout == all
+  let Err why = Process.run_bytes "no-such-program" [] else return Ok ()
+  print ("#{why}".starts_with "cannot run `no-such-program`: ")
+"##;
+
+#[test]
+fn raw_output_of_other_programs() {
+    let out = both("raw-output", RAW_OUTPUT, |_| {}, |command| command.output().unwrap());
+    let expected = "RawOutput { code: Some 3, signal: None, stdout: [255, 0, 97], stderr: [254] } false\ntrue\n";
+    assert_eq!(said(&out), expected);
+}
+
+const RUNNING: &str = r##"
+let shell script = Process.start "sh" ["-c", script]
+
+let async go () : Result<(), Error> =
+  try await Time.sleep (millis 20)
+  print "go"
+  try Fs.write "go" ""
+  Ok ()
+
+/// It ends only because the other task still runs while it waits for a line.
+let async side_by_side () : Result<(), Error> =
+  let mut waiting = try shell "until [ -e go ]; do sleep 0.01; done; echo gone"
+
+  await Task.scope fun tasks ->
+    tasks.spawn go
+    print "#{try await waiting.read_line:?}"
+    Ok ()
+
+let async main () : Result<(), Error> =
+  let mut lines = try shell "echo one; echo why >&2; echo; printf 'é two\\r\\n'; printf three; exit 3"
+  print "#{try await lines.read_line:?} #{try await lines.read_line:?}"
+  print "#{try await lines.read_line:?} #{try await lines.read_line:?} #{try await lines.read_line:?}"
+  print "#{try await lines.wait:?}"
+
+  // The rest, and a second time there is nothing left.
+  let mut rest = try shell "echo one; echo two; echo three"
+  print "#{try await rest.read_line:?} #{(try await rest.wait).stdout:?} #{try await rest.wait:?}"
+
+  try await side_by_side
+
+  // More than a pipe holds, in all three at once.
+  let input = "0123456789\n".repeat 50000
+  let mut copy = try Process.start "sh" ["-c", "tee /dev/stderr"] ~input:input
+  let output = try await copy.wait
+  assert output.stdout == input && output.stderr == input
+  let mut copy = try Process.start "cat" [] ~input:input
+  let mut count = 0u32
+  while (try await copy.read_line).is_some
+    count += 1
+  print count
+  // It doesn't read what it gets.
+  let mut deaf = try Process.start "true" [] ~input:input
+  assert (try await deaf.wait).is_ok
+
+  // A deadline doesn't end the program, and loses nothing.
+  let mut slow = try shell "echo begin; printf half; until [ -e on ]; do sleep 0.01; done; echo ' line'"
+  print "#{try await slow.read_line:?} #{await within (millis 100) slow.read_line:?}"
+  try Fs.write "on" ""
+  print "#{try await slow.read_line:?}"
+
+  // A program that it has started keeps the pipes, and nobody waits for that one.
+  let start = Time.now
+  let mut parent = try shell "sleep 30 & echo parent"
+  print "#{(try await parent.wait).stdout:?} #{try await parent.read_line:?}"
+  let mut endless = try shell "echo begin; while true; do sleep 30; done"
+  print "#{try await endless.read_line:?}"
+  try await endless.kill
+  try await endless.kill
+  print "#{try await endless.wait:?}"
+  let mut loud = try shell "yes"
+  print "#{try await loud.read_line:?}"
+  try await loud.kill
+  assert start.elapsed < secs 20
+
+  let mut odd = try shell "printf '\\377\\n'; echo fine"
+  match await odd.read_line with
+    | Err why -> print "#{why} #{try await odd.read_line:?}"
+    | Ok line -> print "#{line:?}"
+
+  // The end of its scope ends it.
+  let mut left = try shell "echo $$; sleep 30"
+  let id = (try await left.read_line).unwrap
+  drop left
+  print (try Process.run "kill" ["-0", id]).is_ok
+
+  let Err why = Process.start "no-such-program" [] else return Ok ()
+  print ("#{why}".starts_with "cannot run `no-such-program`: ")
+  let Err why = Process.start "true" [] ~dir:"gone" else return Ok ()
+  print ("#{why}".starts_with "gone: ")
+  Ok ()
+"##;
+
+#[test]
+fn programs_that_run_next_to_the_tasks() {
+    let out = both("running", RUNNING, |_| {}, |command| command.output().unwrap());
+    let expected = r#"Some "one" Some ""
+Some "é two" Some "three" None
+Output { code: Some 3, signal: None, stdout: "", stderr: "why\n" }
+Some "one" "two\nthree\n" Output { code: Some 0, signal: None, stdout: "", stderr: "" }
+go
+Some "gone"
+50000
+Some "begin" Err (Stopped TimedOut)
+Some "half line"
+"parent\n" None
+Some "begin"
+Output { code: None, signal: Some 9, stdout: "", stderr: "" }
+Some "y"
+`sh` printed something that isn't valid UTF-8 Some "fine"
+false
+true
+true
+"#;
+    assert_eq!(said(&out), expected);
+}
+
 #[test]
 fn a_program_that_is_not_there() {
     let source = r##"

@@ -323,7 +323,7 @@ fn makes_new(name: &str) -> bool {
         "to_le_bytes",
         "to_be_bytes",
     ];
-    matches!(of, "env" | "fs" | "io" | "net" | "process") || of != "char" && makes.contains(&function)
+    matches!(of, "env" | "fs" | "io" | "net" | "process" | "running") || of != "char" && makes.contains(&function)
 }
 
 /// Does a value of this type have memory that is its own?

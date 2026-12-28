@@ -1,6 +1,13 @@
+struct Running
+  program: *mut u8
+
 let run program args ~dir ~env ~input =
   let (code, signal, stdout, stderr) = try Intrinsics.process_run program args dir env input
   Ok Output { code, signal, stdout, stderr }
+
+let run_bytes program args ~dir ~env ~input =
+  let (code, signal, stdout, stderr) = try Intrinsics.process_run_bytes program args dir env input
+  Ok RawOutput { code, signal, stdout, stderr }
 
 let read program args ~dir ~env ~input =
   let output = try run program args ~dir ~env ~input
@@ -13,5 +20,47 @@ let read program args ~dir ~env ~input =
   fail Intrinsics.io_error "`#{program}` #{end}" if why.is_empty
   fail Intrinsics.io_error "`#{program}` #{end}: #{why}"
 
+let start program args ~dir ~env ~input =
+  let program = try Intrinsics.running_start program args dir env input
+  Ok Running { program }
+
 impl Output
   let is_ok &self = self.code == Some 0
+
+impl RawOutput
+  let is_ok &self = self.code == Some 0
+
+impl Drop for Running
+  let drop &mut self = Intrinsics.running_close self.program
+
+impl Display for Error
+  let fmt &self =
+    match self with
+      | .Stopped why -> "#{why}"
+      | .Other why -> why.clone
+
+/// Why the last call of an intrinsic didn't work.
+let problem () : Error =
+  match Intrinsics.net_problem with
+    | 1 -> .Stopped .Cancelled
+    | 2 -> .Stopped .TimedOut
+    | _ -> .Other Intrinsics.net_message
+
+impl Running
+  let async read_line &mut self =
+    let mut line = ""
+
+    match await Intrinsics.running_read_line self.program &mut line with
+      | 0 -> Ok None
+      | 1 -> Ok (Some line)
+      | _ -> Err problem
+
+  let async wait &mut self =
+    let (mut stdout, mut stderr) = ("", "")
+
+    // It has a code or a signal, or there was a problem.
+    match await Intrinsics.running_wait self.program &mut stdout &mut stderr with
+      | (None, None) -> Err problem
+      | (code, signal) -> Ok Output { code, signal, stdout, stderr }
+
+  let async kill &mut self = if await Intrinsics.running_kill self.program then Ok () else Err problem

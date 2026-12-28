@@ -1149,6 +1149,18 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
             "String -> Vector<String> -> String -> Vector<(String, String)> -> String \
              -> Result<(i32?, i32?, String, String), Io.Error>"
         }
+        ("Intrinsics", "process_run_bytes") => {
+            "String -> Vector<String> -> String -> Vector<(String, String)> -> Vector<u8> \
+             -> Result<(i32?, i32?, Vector<u8>, Vector<u8>), Io.Error>"
+        }
+        ("Intrinsics", "running_start") => {
+            "String -> Vector<String> -> String -> Vector<(String, String)> -> String \
+             -> Result<MutPtr<u8>, Io.Error>"
+        }
+        ("Intrinsics", "running_read_line") => "MutPtr<u8> -> String -> async u8",
+        ("Intrinsics", "running_wait") => "MutPtr<u8> -> String -> String -> async (i32?, i32?)",
+        ("Intrinsics", "running_kill") => "MutPtr<u8> -> async bool",
+        ("Intrinsics", "running_close") => "MutPtr<u8> -> ()",
         ("Intrinsics", "hash") => "T -> u64 -> u64",
         ("Intrinsics", "replace") => "T -> T -> T",
         ("Intrinsics", "part_of") => "T -> usize -> usize -> &T",
