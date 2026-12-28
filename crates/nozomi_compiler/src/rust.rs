@@ -1196,7 +1196,7 @@ impl{args} nz::Show for {name}{args} {{
 
     /// The test with the number that the program is given.
     fn tests(&mut self, p: &Program) {
-        put!(self, "/// The name of the program, and the number of the test.\nconst HIDDEN_ARGUMENTS: usize = 2;\n");
+        put!(self, "/// The name of the program, the number of the test, and what `Test.check` is asked for.\nconst HIDDEN_ARGUMENTS: usize = 3;\n");
         put!(self, "fn main() {{\n    nz::start(|| {{\n        match std::env::args().nth(1).as_deref() {{\n");
 
         for (i, name) in p.tests.iter().enumerate() {

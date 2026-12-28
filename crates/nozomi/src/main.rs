@@ -111,8 +111,9 @@ nozomi run <file.nz> [args…]    run a program: --check-unsafe, before the
 nozomi eval <expression>        print what an expression gives: `-` reads it
                                 from the standard input
 nozomi test                     run the tests in this folder: a file, a folder
-                                or a part of a name chooses some of them, and
-                                --check-unsafe is as for `run`
+                                or a part of a name chooses some of them,
+                                --check-unsafe is as for `run`, and --seed <n>
+                                gives `Test.check` the same inputs again
 nozomi build <file.nz>          make a program: -o <path> names it, --debug
                                 checks memory, --rust prints the Rust code,
                                 --target-cpu=native is for this computer only,

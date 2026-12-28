@@ -1,0 +1,40 @@
+/// Checks a rule with many made-up inputs, and finds a small one that breaks it.
+
+/// Makes the inputs of one case. Each call gives the next one.
+struct Gen
+
+impl Gen
+  val bool : &mut self -> bool
+  /// Any number. Small ones, and those at the ends, are more likely.
+  val i32 : &mut self -> i32
+  val u32 : &mut self -> u32
+  val i64 : &mut self -> i64
+  val u64 : &mut self -> u64
+  /// Any number but a NaN or an infinity.
+  val f64 : &mut self -> f64
+  /// A whole number from 0 up to, but not including, the limit.
+  val below : &mut self -> usize -> usize
+  val char : &mut self -> char
+  /// Up to 100 characters.
+  val string : &mut self -> String
+  /// Up to 100 items, each made by the function: `gen.vector (fun g -> g.i32)`.
+  val vector<T> : &mut self -> (&mut Gen -> T) -> Vector<T>
+  /// One of the items. The first ones count as smaller.
+  val choose<T: Debug> : &mut self -> Vector<T> -> T
+
+/// Runs the function with 100 inputs, or as many as `~cases` says. If one of them stops
+/// it, `nozomi test` looks for a smaller input that stops it too, and shows that one with a
+/// seed: `nozomi test --seed 2751` makes the same inputs again. `nozomi test
+/// --check-unsafe` is slow, and takes only the first 10.
+///
+///     Test.check fun gen ->
+///       let xs = gen.vector (fun g -> g.i32)
+///       assert xs.reversed.len == xs.len
+///
+/// Values of your own types come from a function:
+///
+///     let point (gen: &mut Gen) = (gen.i32, gen.i32)
+///     Test.check ~cases:20 fun gen ->
+///       let points = gen.vector (fun g -> point &mut g)
+///       assert points.len <= 100
+val check : ~cases:usize = 100 -> (&mut Gen -> ()) -> ()

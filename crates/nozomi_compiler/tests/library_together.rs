@@ -119,6 +119,15 @@ const MODULES: &[Part] = &[
         "1",
     ),
     part(
+        "Test",
+        r#"let mut cases: u32 = 0
+  Test.check ~cases:7 fun gen ->
+    cases += 1
+    assert gen.string.chars.count <= 100
+  print cases"#,
+        "7",
+    ),
+    part(
         "Verify",
         r#"let step (n: &u32) (by: &u32) = if n < 3 then Some (n + by) else None
   let result = Verify.check 0 ~actions:[1] ~step ~rules:[] ~can_stop:(fun n -> n == 3)

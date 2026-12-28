@@ -63,6 +63,7 @@ const STD: &[(&str, bool, &str, &str)] = &[
     ("Deque", false, include_str!("../../../std/deque.nz"), include_str!("../../../std/deque.nzi")),
     ("Heap", false, include_str!("../../../std/heap.nz"), include_str!("../../../std/heap.nzi")),
     ("SortedMap", false, include_str!("../../../std/sorted_map.nz"), include_str!("../../../std/sorted_map.nzi")),
+    ("Test", false, include_str!("../../../std/test.nz"), include_str!("../../../std/test.nzi")),
     ("Verify", false, include_str!("../../../std/verify.nz"), include_str!("../../../std/verify.nzi")),
 ];
 /// The names of library modules that need no module before them.
@@ -74,6 +75,7 @@ const STD_NAMES: &[(&str, &str)] = &[
     ("Duration", "Time"),
     ("Stopped", "Time"),
     ("Id", "Pool"),
+    ("Gen", "Test"),
 ];
 /// The type that `+` and `-` know as well as numbers.
 pub const DURATION: &str = "Time.Duration";
@@ -1672,7 +1674,13 @@ impl Linker {
             let used = self.uses.get(*module).cloned().or_else(|| self.from_stars(module, span));
             let m = *self.loaded_std.get(module)?;
 
-            if !matches!(used, Some(Target::Item(n, _)) if n == self.modules[m].name) {
+            // `Pool` is a type in the module `Pool`, and `Test` is only a module.
+            let is_used = match used? {
+                Target::Item(name, _) => name == self.modules[m].name,
+                Target::Module(module) => module == m,
+            };
+
+            if !is_used {
                 return None;
             }
 

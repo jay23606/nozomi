@@ -736,6 +736,7 @@ impl<'a> Lowerer<'a> {
             ("Intrinsics", "now") => return std(Kind::Std("time.now", vec![])),
             ("Intrinsics", "unix_millis") => return std(Kind::Std("time.unix_millis", vec![])),
             ("Intrinsics", "entropy") => return std(Kind::Std("entropy", vec![])),
+            ("Intrinsics", "test_given") => return std(Kind::Std("test.given", vec![])),
             ("Intrinsics", "turn") => return std(Kind::Std("turn", vec![])),
             ("Task", "cores") => return std(Kind::Std("cores", vec![])),
             ("Intrinsics", "lock_new") => return std(Kind::Std("lock.new", vec![])),
@@ -827,6 +828,10 @@ impl<'a> Lowerer<'a> {
                 let name = self.cx.key.as_ref().and_then(|key| self.names.get(key));
                 self.refusing.extend(name.cloned());
                 std(Kind::Std("refuse", vec![self.borrow(why)]))
+            }
+            ("Intrinsics", "test_note") => {
+                let text = self.arg(&args[0].1, None);
+                std(Kind::Std("test.note", vec![self.borrow(text)]))
             }
             ("Intrinsics", "free") => {
                 let p = self.arg(&args[0].1, None);
@@ -1028,8 +1033,9 @@ impl<'a> Lowerer<'a> {
         let e = self.error("missing-mut-borrow", &x.span, format!("`{function}` changes this argument"));
 
         if is_value {
-            e.help =
-                Some(format!("a function that changes its argument can't be a value: call it, `{function} &mut x`"));
+            e.help = Some(format!(
+                "a function that changes its argument can't be a value: call it in a `fun`, `fun x -> {function} &mut x`"
+            ));
             return false;
         }
 

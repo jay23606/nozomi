@@ -89,6 +89,9 @@ fn every_program_in_a_folder() {
 #[test]
 fn what_it_cannot_do() {
     assert_eq!(test(&["--slow"]), (false, "`nozomi test` has no `--slow`\n".into()));
+    let no_seed = "`--seed` needs the number that a failed test shows: `--seed 2751`\n";
+    assert_eq!(test(&["order.nz", "--seed"]), (false, no_seed.into()));
+    assert_eq!(test(&["--seed=first", "order.nz"]), (false, no_seed.into()));
     let (is_good, out) = test(&["nowhere.nz"]);
     assert!(!is_good && out.starts_with("nowhere.nz: ") && out.contains("didn't run"), "{out}");
 }
@@ -170,16 +173,19 @@ let main () =
     assert_eq!(run(&folder.join("program"), &[]), (Some(1), way.to_string()));
 }
 
-/// The examples in the docs of `Verify` run as those of any other file do.
+/// The examples in the docs of a module run as those of any other file do.
 #[test]
-fn the_examples_of_verify() {
-    let folder = for_test("testing-examples");
-    let docs = nozomi_compiler::link::library_types("Verify").unwrap();
-    let docs: Vec<&str> = docs.lines().filter(|line| line.starts_with("///")).collect();
-    let source = format!("use Nozomi.Verify\n\n{}\nlet check () = ()\n\nlet main () = check\n", docs.join("\n"));
-    std::fs::write(folder.join("main.nz"), source).unwrap();
-    let out =
-        Command::new(env!("CARGO_BIN_EXE_nozomi")).args(["test", "main.nz"]).current_dir(&folder).output().unwrap();
-    let said = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
-    assert_eq!(said, "3 tests passed\n");
+fn the_examples_of_the_library() {
+    for (module, examples) in [("Verify", 3), ("Test", 2)] {
+        let folder = for_test(&format!("testing-examples-{module}"));
+        let docs = nozomi_compiler::link::library_types(module).unwrap();
+        let docs: Vec<&str> = docs.lines().filter(|line| line.starts_with("///")).collect();
+        let docs = docs.join("\n");
+        let source = format!("use Nozomi.{module}\n\n{docs}\nlet check () = ()\n\nlet main () = check\n");
+        std::fs::write(folder.join("main.nz"), source).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(["test", "main.nz"]).current_dir(&folder).output();
+        let out = out.unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+        assert_eq!(said, format!("{examples} tests passed\n"));
+    }
 }

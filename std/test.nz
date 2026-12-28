@@ -1,0 +1,243 @@
+/// Every number that a value is made of goes on a tape. `nozomi test` runs a test that
+/// failed again with a shorter tape, or with smaller numbers on it, for as long as it
+/// still fails. So 0 must be the simplest choice everywhere.
+struct Gen
+  rng: Random.Rng
+  /// A tape to follow, instead of making new numbers.
+  given: Vector<u64>?
+  /// The numbers so far, each with the largest that it could be.
+  drawn: Vector<(u64, u64)>
+  /// Is `nozomi test` there to read the tape?
+  is_test: bool
+  /// How many functions that make an item are running, and what the last of them
+  /// has got so far, as text.
+  depth: usize
+  parts: Vector<String>
+
+/// Nobody prints this, so the notes after it can't be something else.
+const MARK: &String = "\u{1}tape"
+/// The most items or characters.
+const MOST: usize = 100
+
+/// The simple ones first.
+const COMMON: &String = "abcdefghijklmnopqrstuvwxyz0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ.,:;!?'\"()[]{}<>+-*/=_#$%&@\\^`|~\n\t\r"
+/// Those that programs get wrong: with several bytes, without a width, or with
+/// another length in upper case.
+const TRICKY: &String = "\u{0}éßıİ漢😀\u{301}\u{200d}\u{feff}\u{10ffff}"
+
+impl Gen
+  let is_one_in &mut self (n: usize) = self.rng.below n == 0
+
+  /// A new number up to `most`. Of the large ranges, small numbers and those at the end
+  /// are more likely, and now and then it is an earlier number.
+  let made &mut self (most: u64) : u64 =
+    if !self.drawn.is_empty && self.is_one_in 4 then
+      for _ in 0..8
+        let (same, n) = self.drawn[self.rng.below self.drawn.len]
+        return n if same == most
+
+    return u64.from (self.rng.below (usize.from most + 1)) if most < 1000
+
+    if self.is_one_in 8 then
+      let near = self.rng.below 2u64
+      return (if self.is_one_in 2 then near else most - near)
+
+    let mut n: u64 = 0
+
+    for _ in 0..4
+      n = (n << 16) || self.rng.below 0x1_0000u64
+
+    // As many with 5 bits as with 25.
+    let bits = usize.from (64 - most.leading_zeros)
+    n = n >> u64.from (64 - bits + self.rng.below bits)
+    if n > most then n % (most + 1) else n
+
+  /// The next number of the tape: a given one, or else `new`.
+  let draw &mut self (most: u64) (new: u64) : u64 =
+    let n =
+      match self.given with
+        | Some tape when self.drawn.len < tape.len -> tape[self.drawn.len].min most
+        | Some _ -> 0
+        | None -> new
+
+    self.drawn.push (most, n)
+    self.note "#{n}"
+    n
+
+  let up_to &mut self (most: u64) =
+    let new = self.made most
+    self.draw most new
+
+  /// A line for `nozomi test`.
+  let note &self (line: &String) =
+    if self.is_test then Intrinsics.test_note "#{line}\n"
+
+  /// Remembers a value as a part of the input.
+  let show &mut self (value: String) =
+    if self.depth > 0 then
+      self.parts.push value
+    else if self.is_test then
+      self.note "=#{value}"
+    else
+      Intrinsics.test_note "  #{value}\n"
+
+  /// How many items to make, if there is no tape.
+  let length &mut self =
+    let most = if self.depth == 0 then [3, 10, 30, MOST][self.rng.below 4] else 5
+    self.rng.below (most + 1)
+
+  /// Is there one more item? `nozomi test` leaves out an item, from its `(` to its `)`.
+  let starts &mut self (is_new: bool) =
+    self.note "("
+    let is_there = self.draw 1 (if is_new then 1 else 0) == 1
+    if !is_there then self.note ")"
+    is_there
+
+  let bool &mut self =
+    let b = self.up_to 1 == 1
+    self.show "#{b}"
+    b
+
+  let i32 &mut self =
+    let size = i64.truncate_from (self.up_to 0x8000_0000)
+    let is_negative = self.up_to 1 == 1
+    let n = i32.truncate_from (if is_negative then -size else size.min 0x7fff_ffff)
+    self.show "#{n}"
+    n
+
+  let u32 &mut self =
+    let n = u32.truncate_from (self.up_to 0xffff_ffff)
+    self.show "#{n}"
+    n
+
+  let i64 &mut self =
+    let size = self.up_to 0x8000_0000_0000_0000
+    let is_negative = self.up_to 1 == 1
+    let largest = i64.truncate_from (size.min 0x7fff_ffff_ffff_ffff)
+    let n = if is_negative && size > 0 then -(i64.truncate_from (size - 1)) - 1 else largest
+    self.show "#{n}"
+    n
+
+  let u64 &mut self =
+    let n = self.up_to 0xffff_ffff_ffff_ffff
+    self.show "#{n}"
+    n
+
+  /// A whole number, which is halved or doubled some times.
+  let f64 &mut self =
+    let times = if self.is_one_in 2 then 0 else self.made 999
+    let times = self.draw 999 times
+    let whole = f64.from (self.up_to 0x20_0000_0000_0000)
+    let is_negative = self.up_to 1 == 1
+    let mut x = whole
+
+    for _ in 0..times
+      x = if times <= 60 then x / 2.0 else x * 2.0
+
+    let x = if x.is_finite then x else whole
+    let x = if is_negative then -x else x
+    self.show "#{x}"
+    x
+
+  let below &mut self limit =
+    if limit == 0 then Intrinsics.refuse "there is no number below 0"
+    let n = usize.from (self.up_to (u64.from limit - 1))
+    self.show "#{n}"
+    n
+
+  /// A character without showing it, since it can be a part of a text.
+  let any_char &mut self =
+    let codes: u64 = 0x10_f800
+    let new =
+      if !(self.is_one_in 6) then
+        self.made (u64.from COMMON.len - 1)
+      else if self.is_one_in 2 then
+        place_of TRICKY.chars[self.rng.below TRICKY.chars.len]
+      else
+        self.made (codes - 1)
+
+    char_at (self.draw (codes - 1) new)
+
+  let char &mut self =
+    let c = self.any_char
+    self.show "#{c:?}"
+    c
+
+  let string &mut self =
+    let count = self.length
+    let mut text = ""
+    let mut i: usize = 0
+
+    while i < MOST && self.starts (i < count)
+      text.push self.any_char
+      self.note ")"
+      i += 1
+
+    self.show "#{text:?}"
+    text
+
+  let vector &mut self item =
+    let count = self.length
+    let outside = Intrinsics.replace &mut self.parts []
+    let mut items = []
+    let mut texts = []
+    self.depth += 1
+
+    while items.len < MOST && self.starts (items.len < count)
+      items.push (item self)
+      self.note ")"
+      let text = self.parts.join ", "
+      texts.push (if self.parts.len == 1 then text else "(#{text})")
+      self.parts.clear
+
+    self.depth -= 1
+    self.parts = outside
+    self.show "[#{texts.join ", "}]"
+    items
+
+  let choose &mut self items =
+    if items.is_empty then Intrinsics.refuse "there is nothing to choose from"
+    let mut items = items
+    let item = items.remove (usize.from (self.up_to (u64.from items.len - 1)))
+    self.show "#{item:?}"
+    item
+
+/// The common characters come first, and then all of them in the order of their codes,
+/// without the numbers that aren't one.
+let char_at (place: u64) =
+  let n = usize.from place
+  return char.from COMMON.bytes[n] if n < COMMON.len
+  let code = u32.truncate_from place
+  char.try_from (if code < 0xd800 then code else code + 0x800) |> .unwrap
+
+let place_of (c: char) : u64 =
+  let code = u32.from c
+  u64.from (if code < 0xd800 then code else code - 0x800)
+
+/// `nozomi test` gives the most cases that it has time for and a seed. To try a tape, the
+/// number of the check that it is for and the tape follow. Before all of them is how many
+/// checks this test had already.
+let check ~cases rule =
+  let mut asked = []
+
+  for n in Intrinsics.test_given.split " "
+    if let Ok n = n.parse<u64> then asked.push n
+
+  let is_test = !asked.is_empty
+  let number = if is_test then asked[0] else 0
+  let most = if is_test then usize.from asked[1] else cases
+  let seed = if is_test then u32.truncate_from asked[2] else Intrinsics.entropy
+  let has_tape = asked.len > 3
+  return if has_tape && asked[3] != number
+
+  let given = if has_tape then Some asked[4..].clone else None
+  let mut gen = Gen { rng: Random.Rng.seeded seed, given, drawn: [], is_test, depth: 0, parts: [] }
+
+  for _ in 0..(if has_tape then 1 else cases.min most)
+    gen.drawn.clear
+    Intrinsics.test_note ""
+    Intrinsics.test_note (if is_test then "#{MARK} #{number}\n" else "with this input:\n")
+    rule &mut gen
+
+  // What stops the test from here on has nothing to do with the input.
+  Intrinsics.test_note ""

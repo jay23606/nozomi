@@ -56,6 +56,12 @@ pub fn must_build(file: &File) -> bool {
         return true;
     }
 
+    // `nozomi test` starts it once for each input that it tries.
+    if file.items.iter().any(|item| matches!(item, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.name == "Test.check")))
+    {
+        return true;
+    }
+
     file.items.iter().any(|item| match item {
         Stmt::Impl(d) if !is_library(&d.span) => {
             // The interpreter doesn't call these when it copies, compares or
