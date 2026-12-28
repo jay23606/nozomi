@@ -550,6 +550,10 @@ pub fn binop<'a>(it: &mut Interp<'a>, op: BinOp, a: Value<'a>, b: Value<'a>, spa
         }
         (Value::Float(x), Value::Float(y)) => float_op(op, *x, *y, span).map(Value::Float),
         (Value::Single(x), Value::Single(y)) => float_op(op, *x, *y, span).map(Value::Single),
+        (Value::Struct(x), Value::Struct(_)) if x.ty.name == crate::link::INSTANT && op == Sub => {
+            let since = it.member(&a, "since", span)?;
+            it.apply(&since, vec![(None, b)], span)
+        }
         (Value::Struct(x), Value::Struct(y)) if x.ty.name == crate::link::DURATION && matches!(op, Add | Sub) => {
             let nanos = |of: &Obj<'a>| of.fields.borrow()[0].as_whole().and_then(|n| u64::try_from(n).ok());
             let (a, b) = nanos(x).zip(nanos(y)).expect("two Durations");

@@ -77,6 +77,8 @@ const STD_NAMES: &[(&str, &str)] = &[
 ];
 /// The type that `+` and `-` know as well as numbers.
 pub const DURATION: &str = "Time.Duration";
+/// Two of these have a `-`, which gives a `Duration`.
+pub const INSTANT: &str = "Time.Instant";
 /// Methods the standard library adds to the built-in types. A file is read
 /// when the program uses the name of one of its methods.
 const STD_METHODS: &[(&str, &str)] = &[

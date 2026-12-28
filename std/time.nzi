@@ -22,7 +22,8 @@ val micros : u64 -> Duration
 /// Known everywhere, without the `Time`.
 val nanos : u64 -> Duration
 
-/// A moment, only good for measuring how long something takes.
+/// A moment, only good for measuring how long something takes. `later - earlier` gives
+/// the Duration between two of them, and stops the program if it would be below zero.
 struct Instant
 
 impl Instant

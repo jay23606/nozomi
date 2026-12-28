@@ -1,0 +1,1 @@
+a Duration can't be below zero, so it is `later - earlier`

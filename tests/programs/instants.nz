@@ -1,0 +1,22 @@
+struct Lap
+  start: Time.Instant
+  end: Time.Instant
+
+let length (lap: &Lap) = lap.end - lap.start
+
+let longest (moments: &Vector<Time.Instant>) =
+  moments.windows 2 |> .map (fun pair -> pair[1] - pair[0]) |> .max
+
+let main () =
+  let start = Time.now
+  let end = Time.now
+  let lap = Lap { start, end }
+  print "#{end - start < secs 60} #{length lap == end - start} #{start - start}"
+
+  let whole = lap.end - lap.start + secs 1
+  print "#{whole >= secs 1} #{(end - start).as_nanos == (whole - secs 1).as_nanos}"
+
+  let mut left = secs 3
+  left -= end - start
+  print (left <= secs 3)
+  print (longest [start, end, end] == Some (end - start))
