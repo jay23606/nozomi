@@ -1,0 +1,41 @@
+/// What `last_mut` gives, taken out of its Option or kept in something: a change is still
+/// one of the Vector.
+struct Slot
+  held: &mut u32
+
+let bump (n: &mut u32) =
+  n += 1
+
+let last (numbers: &mut Vector<u32>) : &mut u32? = numbers.last_mut
+
+let add (numbers: &mut Vector<u32>) : u32? =
+  let n = try numbers.last_mut
+  n += 1
+  Some n
+
+let main () =
+  let mut numbers = [1, 2, 3u32]
+  print "#{add (&mut numbers):?} #{add (&mut Vector.new):?}"
+
+  let n = numbers.last_mut |> .unwrap
+  n += 1
+  bump &mut (numbers.last_mut |> .unwrap)
+  numbers.last_mut |> .unwrap += 10
+  if let Some n = last (&mut numbers) then n += 100
+  print "#{numbers:?}"
+
+  if let Some n = numbers.last_mut then
+    let slot = Slot { held: &mut n }
+    slot.held = 7
+  print "#{numbers:?}"
+
+  // A Vector of `&mut`: the number that the last one points at changes.
+  let (mut a, mut b) = (1u32, 2u32)
+  let mut both: Vector<&mut u32> = [&mut a, &mut b]
+  if let Some n = both.last_mut then n += 5
+  print "#{a} #{b}"
+
+  let mut names = ["a", "b"]
+  if let Some name = names.last_mut then name.push '!'
+  if let Some name = names.last_mut then _ = replace &mut name "c"
+  print "#{names:?}"

@@ -1,0 +1,33 @@
+struct Word
+  text: String
+  count: u32
+
+/// Counts words that come one after another.
+let runs (text: &String) =
+  let mut found: Vector<Word> = []
+
+  for word in text.words
+    match found.last_mut with
+      | Some last when last.text == word -> last.count += 1
+      | _ -> found.push (Word { text: word.clone, count: 1 })
+
+  found
+
+let main () =
+  for run in runs "a a b b b a"
+    print "#{run.text} #{run.count}"
+
+  let mut numbers: Vector<u32> = []
+  if let Some n = numbers.last_mut then n += 1
+  print "#{numbers:?} #{numbers.last_mut.is_none}"
+
+  numbers.extend [1, 2]
+  if let Some n = numbers.last_mut then n += 5
+  print "#{numbers:?}"
+
+  let mut rows = [[1u8], [2]]
+  if let Some row = rows.last_mut then row.push 3
+  if let Some row = rows.last_mut then row = [9]
+  if let Some row = rows.last_mut then
+    if let Some n = row.last_mut then n += 1
+  print "#{rows:?}"

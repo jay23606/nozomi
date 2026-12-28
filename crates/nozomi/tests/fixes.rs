@@ -295,6 +295,7 @@ fn a_method_of_another_language_gives_a_hint() {
         "write `x % 2 == 0`",
         "`i64.truncate_from x` drops what is after the point",
         "it is called `strip_prefix`",
+        "it is called `last_mut`",
         "change an item in its place: `xs[i] += 1`, or `let x = &mut xs[i]`",
         "leave out `.to_vector`",
         "write `match x with`, and an arm such as `| Some n when n > 3 -> …`",

@@ -21,6 +21,7 @@ error[type-mismatch]: a `u32` has no field or method `is_even`
 error[type-mismatch]: a `f64` has no field or method `to_i`
 error[type-mismatch]: a `String` has no field or method `trimStartMatches`
 error[type-mismatch]: a `Vector<u32>` has no field or method `lastMut`
+error[type-mismatch]: a `Vector<u32>` has no field or method `firstMut`
 error[type-mismatch]: a `Vector<u32>` has no field or method `to_vector`
 error[type-mismatch]: a `u32?` has no field or method `filter`
 error[type-mismatch]: a `u32?` has no field or method `is_some_and`

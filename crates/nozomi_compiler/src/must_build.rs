@@ -24,7 +24,7 @@ pub fn must_build(file: &File) -> bool {
     }
 
     // A method of the library that gives a `&mut` to a value of the program. The
-    // interpreter has the place that `get_mut` gives.
+    // interpreter has the place that `get_mut` and `last_mut` give.
     let library_fns = file.items.iter().filter_map(|item| match item {
         Stmt::Impl(d) if is_library(&d.span) => Some(&d.items),
         _ => None,
@@ -34,7 +34,10 @@ pub fn must_build(file: &File) -> bool {
         let Stmt::Fns { fns, .. } = item else { continue };
         lends.extend(
             fns.iter()
-                .filter(|f| f.name != "get_mut" && f.ret.as_ref().is_some_and(|t| lends_a_copy(t, &shared)))
+                .filter(|f| {
+                    !matches!(f.name.as_str(), "get_mut" | "last_mut")
+                        && f.ret.as_ref().is_some_and(|t| lends_a_copy(t, &shared))
+                })
                 .map(|f| f.name.as_str()),
         );
     }

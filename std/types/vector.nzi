@@ -28,6 +28,8 @@ impl Vector<T>
   val first : &self -> &T?
   /// The last item, or `None` if there is none.
   val last : &self -> &T?
+  /// The last item, to change it: `if let Some n = xs.last_mut then n += 1`.
+  val last_mut : &mut self -> &mut T?
   /// The item at a place, counted from 0, or `None` if there is none.
   val get : &self -> usize -> &T?
   /// Is this one of the items?

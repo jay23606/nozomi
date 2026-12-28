@@ -42,8 +42,8 @@ pub use hints::nearest;
 use hints::{no_trait, own_word};
 pub use members::{builtin_members, builtin_signature};
 use module::*;
-pub use names::{names_after, names_in, names_in_fn};
 pub(crate) use names::{bound_by, refs_expr, refs_fn, refs_stmt};
+pub use names::{names_after, names_in, names_in_fn};
 use nozomi_syntax::parser::{is_made_up, parse_type, CHANGE_IN_CLOSURE, EVENT, SELECT};
 use open_types::{is_shorthand, Place};
 pub(crate) use par_for::RACE_HELP;
@@ -1238,6 +1238,7 @@ pub fn changes_builtin(ty: &str, name: &str) -> bool {
             name,
             "push"
                 | "pop"
+                | "last_mut"
                 | "insert"
                 | "remove"
                 | "swap"

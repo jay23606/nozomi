@@ -104,9 +104,7 @@ fn instead(kind: &str, name: &str) -> Option<String> {
         ("Vector", "shift" | "pop_front") => "`.remove 0` takes the first one out, and a `Deque` has `pop_front`",
         ("Vector", "unshift" | "push_front") => "`.insert 0 x` puts it first, and a `Deque` has `push_front`",
         ("Vector", "set") => "write `xs[i] = x`",
-        ("Vector", "get_mut" | "first_mut" | "last_mut") => {
-            "change an item in its place: `xs[i] += 1`, or `let x = &mut xs[i]`"
-        }
+        ("Vector", "get_mut" | "first_mut") => "change an item in its place: `xs[i] += 1`, or `let x = &mut xs[i]`",
         ("Vector", "tail" | "rest") => "`.skip 1` gives all but the first",
         ("Vector", "count_if") => "write `.filter f |> .len`",
         ("Vector", "product") => "write `.fold 1 (*)`",

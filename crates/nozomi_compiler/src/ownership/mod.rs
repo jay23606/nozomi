@@ -49,7 +49,8 @@ pub fn keeps_mut_borrow(p: &Program, library: &[Span]) -> bool {
 /// not that of `ages.get_mut "ann" |> .unwrap`.
 fn takes_entry_out(p: &Program, library: &[Span]) -> bool {
     let of_library: HashSet<&str> = p.fns.iter().filter(|f| !is_own(f, library)).map(|f| f.name.as_str()).collect();
-    let is_get_mut = |name: &str| of_library.contains(name) && name.ends_with(".get_mut");
+    let gives_place = |name: &str| name.ends_with(".get_mut") || name.ends_with(".last_mut");
+    let is_get_mut = |name: &str| of_library.contains(name) && gives_place(name);
 
     if !of_library.iter().any(|name| is_get_mut(name)) {
         return false;
