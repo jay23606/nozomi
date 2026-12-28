@@ -1,0 +1,4 @@
+let main () =
+  let base = 40u32
+  let n: Result<u32, String> = "12".parse_base base
+  print "#{n:?}"

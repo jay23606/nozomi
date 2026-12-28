@@ -44,7 +44,7 @@ impl<'a> Checker<'a> {
                         }
 
                         // A negative number's hex digits depend on its type.
-                        if spec.as_deref().is_some_and(|s| s.ends_with('x')) {
+                        if spec.as_deref().is_some_and(|s| s.ends_with(['x', 'X'])) {
                             self.int_ops.push((expr.span.clone(), t));
                         }
                     }

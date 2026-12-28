@@ -198,6 +198,10 @@ impl String
   let starts_with &self (text: &Self) = text.len <= self.len && self.has_at 0 text
   let ends_with &self (text: &Self) = text.len <= self.len && self.has_at (self.len - text.len) text
 
+  /// `text.find_from`: a program can start anywhere.
+  let search_from &self (start: usize) (text: &Self) : usize? =
+    if start > self.len then None else self.find_from start text
+
   /// Where the text is, from `start` on. Looks for its first and last byte at
   /// the right distance, in many places at a time.
   let find_from &self (start: usize) (text: &Self) : usize? =

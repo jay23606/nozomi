@@ -1,8 +1,8 @@
 /// Text, as UTF-8. Lengths and places count bytes: `"é".len` is 2.
 ///
-/// `contains`, `starts_with`, `ends_with`, `find`, `split`, `split_once`, `strip_prefix`
-/// and `strip_suffix` also look for a `char`: `vowels.contains c`. A written one is a
-/// text, as in `text.split ","`.
+/// `contains`, `starts_with`, `ends_with`, `find`, `find_from`, `split`, `split_once`,
+/// `strip_prefix` and `strip_suffix` also look for a `char`: `vowels.contains c`. A
+/// written one is a text, as in `text.split ","`.
 ///
 /// What gives a part of a text lends it, without a copy: `text.trim` is a `&String`,
 /// and `text.lines` a `Vector<&String>`. The text can't change or go while a part is in
@@ -33,6 +33,8 @@ impl String
   val ends_with : &self -> &String -> bool
   /// The place where the other text is for the first time.
   val find : &self -> &String -> usize?
+  /// The first place from this one on: `text.find_from (at + 1) ","` finds the next comma.
+  val find_from : &self -> usize -> &String -> usize?
   /// A part of it: `text.get (0..3)`. `None` if it ends before that, or if the part
   /// would cut a character.
   val get : &self -> Range<usize> -> &String?
@@ -77,6 +79,9 @@ impl String
   /// The number that it says. The type to read comes from where the result goes:
   /// `let n: Result<u32, String> = text.parse`.
   val parse<N> : &self -> Result<N, String>
+  /// The whole number that it says with another base, from 2 to 36, and without a `0x`:
+  /// `"ff".parse_base 16` is 255.
+  val parse_base<N> : &self -> u32 -> Result<N, String>
   /// A copy.
   val clone : &self -> String
 

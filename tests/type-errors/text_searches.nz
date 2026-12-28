@@ -1,0 +1,5 @@
+let main () =
+  let x: Result<f64, String> = "1.5".parse_base 16
+  let at = "a,b".find_from "," 1
+  let y = "ff".parse_base 16
+  print "#{x:?} #{at:?} #{1.5:X} #{"a":X}"
