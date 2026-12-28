@@ -1,12 +1,15 @@
 /// Random numbers for games and simulations, never for secrets.
 
+/// Every kind of whole number, so that `below` takes any of them.
+trait Whole
+
 /// A generator. The same seed always gives the same numbers.
 struct Rng
 
 impl Rng
   val seeded : u32 -> Self
-  /// A whole number from 0 up to, but not including, the limit.
-  val below : &mut self -> usize -> usize
+  /// A whole number from 0 up to, but not including, the limit, in the same type.
+  val below<T: Whole> : &mut self -> T -> T
   /// A number from 0 up to, but not including, 1.
   val float : &mut self -> f64
   /// One of the items, lent from the Vector, or `None` if there are none.
@@ -17,6 +20,6 @@ impl Rng
 /// A generator that starts somewhere else every time.
 val rng : () -> Rng
 /// A whole number from 0 up to, but not including, the limit.
-val below : usize -> usize
+val below<T: Whole> : T -> T
 /// A number from 0 up to, but not including, 1.
 val float : () -> f64

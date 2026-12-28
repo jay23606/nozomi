@@ -1,0 +1,1 @@
+error[missing-impl]: `f64` doesn't implement `Random.Whole`, which this call needs (`T: Random.Whole`)

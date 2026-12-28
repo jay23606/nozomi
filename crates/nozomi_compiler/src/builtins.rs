@@ -908,7 +908,7 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         (
             "Intrinsics",
             "alloc" | "free" | "resize" | "cast" | "fit" | "hash" | "debug_check" | "eight_bytes" | "part_of"
-            | "trailing_zeros" | "nearest" | "room_for" | "refuse",
+            | "trailing_zeros" | "nearest" | "room_for" | "refuse" | "limit_of" | "below_limit",
         ) => {
             format!("Intrinsics.{name}")
         }
@@ -1189,6 +1189,8 @@ pub fn call<'a>(
             Value::Bool(true) => Ok(Value::Unit),
             _ => err(span, "an unsafe operation was used outside its rules"),
         },
+        "Intrinsics.limit_of" => Ok(Value::whole(as_whole(&a(0)?, span)?.max(0.into()))),
+        "Intrinsics.below_limit" => a(0),
         "Intrinsics.refuse" => refuse(span, as_str(&a(0)?, span)?),
         "Intrinsics.free" => {
             let (slots, _) = pointer(&a(0)?, span)?;

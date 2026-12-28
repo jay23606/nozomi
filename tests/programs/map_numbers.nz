@@ -8,7 +8,7 @@ let check (keys: usize) (steps: usize) =
   for _ in 0..steps
     let key = rng.below keys
 
-    if rng.below 4 == 0 then
+    if rng.below 4usize == 0 then
       if (map.remove key).unwrap_or 0 != plain[key] then wrong += 1
       plain[key] = 0
     else

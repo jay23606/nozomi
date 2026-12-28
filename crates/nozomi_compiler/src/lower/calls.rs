@@ -879,6 +879,19 @@ impl<'a> Lowerer<'a> {
                 let ty = text.ty.clone();
                 ex(Kind::Std("string.part_of", [vec![text], ends.to_vec()].concat()), ty, span)
             }
+            // Any whole number as a `u128`, and 0 for one below zero.
+            ("Intrinsics", "limit_of") => {
+                let x = self.arg(&args[0].1, None);
+                let t = x.ty.strip().clone();
+                let x = self.own_as(x, &t);
+                let x = ex(Kind::Std("int.max", vec![x, ex(Kind::Int(0.into()), t.clone(), span)]), t, span);
+                std(Kind::Std("int.truncate_from", vec![x]))
+            }
+            // And back, for a number that is below such a limit.
+            ("Intrinsics", "below_limit") => {
+                let x = self.arg_as(&args[0].1, &Ty::Int("u128"));
+                std(Kind::Std("int.truncate_from", vec![x]))
+            }
             ("Intrinsics", "trailing_zeros") => {
                 let x = self.arg_as(&args[0].1, &Ty::Int("u64"));
                 std(Kind::Std("trailing_zeros", vec![x]))

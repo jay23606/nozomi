@@ -111,7 +111,7 @@ let messages_survive_a_file () =
 let a_simple_book_makes_the_same_trades () =
   for seed in 1..=8
     let mut random = Random.Rng.seeded seed
-    let below = fun limit -> u32.truncate_from (random.below limit)
+    let below = fun (limit: u32) -> random.below limit
     let mut book = Book.new 200
     let mut simple = SimpleBook.new
 

@@ -4,9 +4,9 @@ let main () =
   let mut map: Map<String, usize> = Map.new
   let mut plain: Vector<(String, usize)> = []
   for step in 0..4000
-    let key = "k#{rng.below 90}"
+    let key = "k#{rng.below 90usize}"
     let at = plain.position (fun (k, _) -> k == key)
-    if rng.below 3 == 0 then
+    if rng.below 3usize == 0 then
       let removed = map.remove key
       let expected = if let Some i = at then Some (plain.remove i).1 else None
       if removed != expected then print "remove #{key} at #{step}"

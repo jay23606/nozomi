@@ -15,7 +15,7 @@ let main () =
   let steps: u32 = 2000
   for step in 0..steps
     let c = letters[rng.below letters.len]
-    match rng.below 7 with
+    match rng.below 7usize with
       | 0 | 1 | 2 ->
         text.push c
         chars.push c

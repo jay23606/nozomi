@@ -1,7 +1,7 @@
 use Nozomi.Random.Rng
 let main () =
   let mut rng = Rng.seeded 1
-  print "#{rng.below 100} #{rng.below 100} #{rng.float}"
+  print "#{rng.below 100usize} #{rng.below 100usize} #{rng.float}"
   let mut xs: Vector<u32> = [1, 2, 3, 4, 5]
   rng.shuffle &mut xs
-  print "#{xs:?} #{rng.pick xs:?} #{Random.below 1}"
+  print "#{xs:?} #{rng.pick xs:?} #{Random.below 1usize}"

@@ -1,0 +1,5 @@
+use Nozomi.Random.Rng
+
+let main () =
+  let mut rng = Rng.seeded 1
+  print (rng.below (3 - 5i32))

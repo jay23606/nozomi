@@ -262,7 +262,7 @@ fn time_and_random_numbers_work() {
 let main () =
   let start = Time.now
   let mut rng = Random.rng
-  let n = rng.below 6
+  let n = rng.below 6u32
   print \"#{start.elapsed} #{n < 6}\"
 ";
     assert_eq!(run(source).1, "0ns true\n", "{:?}", run(source));
