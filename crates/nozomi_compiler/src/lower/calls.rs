@@ -579,7 +579,11 @@ impl<'a> Lowerer<'a> {
             actual.push(match g {
                 Some(a) => match (self.arg_type(a), &def.params[i].ty) {
                     (Ty::Fn(ps, ret), Some(Type::Fn { params, ret: written })) if mentions(written, &def.generics) => {
-                        let lent = |(t, p)| if matches!(t, &Type::Ref { .. }) { self.lent(p) } else { p };
+                        let lent = |(t, p)| match t {
+                            &Type::Ref { mutable: true, .. } => Ty::RefMut(bx(p)),
+                            Type::Ref { .. } => self.lent(p),
+                            _ => p,
+                        };
                         let ps: Vec<Ty> = params.iter().zip(ps).map(lent).collect();
                         let ret = self.held_result(a, &ps, &ret);
                         Ty::Fn(ps, bx(ret))
