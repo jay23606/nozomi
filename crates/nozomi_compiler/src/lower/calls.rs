@@ -1364,9 +1364,17 @@ fn first_of(futures: &[Expr]) -> Ty {
 
 /// Is a parameter of this one a `&mut Vector<u8>`?
 fn fills_buffer(call: &str) -> bool {
-    let calls =
-        ["net.read", "net.receive", "net.receive_from", "fs.read_part", "fs.read_byte_part", "fs.read_byte_lines"];
-    calls.contains(&call)
+    matches!(
+        call,
+        "net.read"
+            | "net.receive"
+            | "net.receive_from"
+            | "fs.read_part"
+            | "fs.read_byte_part"
+            | "fs.read_byte_lines"
+            | "running.read_line"
+            | "running.wait"
+    )
 }
 
 /// What the runtime has for `std/channel.nz`, `std/net.nz` and those of the system.
@@ -1431,6 +1439,12 @@ fn runtime_call(name: &str) -> Option<&'static str> {
         "env_get" => "env.get",
         "env_set_current_dir" => "env.set_current_dir",
         "process_run" => "process.run",
+        "process_run_bytes" => "process.run_bytes",
+        "running_start" => "running.start",
+        "running_read_line" => "running.read_line",
+        "running_wait" => "running.wait",
+        "running_kill" => "running.kill",
+        "running_close" => "running.close",
         "io_error" => "io.error",
         _ => return None,
     })

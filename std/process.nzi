@@ -18,8 +18,15 @@ val read : &String -> &Vector<String> -> ~dir:&String = "." -> ~env:&Vector<(Str
 /// this program, and `~input` is what it reads from `stdin`.
 ///
 /// It waits for the program to end, and so do the other tasks of an `async`
-/// program. Output that isn't UTF-8 is an error.
+/// program: `start` lets them go on. Output that isn't UTF-8 is an error.
 val run : &String -> &Vector<String> -> ~dir:&String = "." -> ~env:&Vector<(String, String)> = [] -> ~input:&String = "" -> Result<Output, Io.Error>
+
+/// The same with bytes, for a program that reads or prints something else than text.
+val run_bytes : &String -> &Vector<String> -> ~dir:&String = "." -> ~env:&Vector<(String, String)> = [] -> ~input:&Vector<u8> = [] -> Result<RawOutput, Io.Error>
+
+/// Starts a program and doesn't wait for it, so that the other tasks go on. The labels
+/// are those of `run`.
+val start : &String -> &Vector<String> -> ~dir:&String = "." -> ~env:&Vector<(String, String)> = [] -> ~input:&String = "" -> Result<Running, Io.Error>
 
 struct Output deriving Clone, Eq
   /// `None` if a signal ended it.
@@ -32,3 +39,32 @@ struct Output deriving Clone, Eq
 impl Output
   /// Did it end with code 0?
   val is_ok : &self -> bool
+
+struct RawOutput deriving Clone, Eq
+  code: i32?
+  signal: i32?
+  stdout: Vector<u8>
+  stderr: Vector<u8>
+
+impl RawOutput
+  val is_ok : &self -> bool
+
+/// Why waiting for a program didn't work.
+enum Error deriving Eq
+  /// It was cancelled, or its time is over. The program still runs.
+  | Stopped Stopped from
+  | Other String
+
+/// A program that `start` has started. If it still runs when this goes out of scope, it is
+/// killed: `wait` for it before that.
+struct Running
+
+impl Running
+  /// Waits for the next line that the program prints, and gives it without its line break,
+  /// or `None` after the last one. What it writes to `stderr` is kept for `wait`.
+  val read_line : &mut self -> async Result<String?, Error>
+  /// Waits for the program to end. The Output has what `read_line` hasn't given yet.
+  val wait : &mut self -> async Result<Output, Error>
+  /// Ends the program at once, and waits until it is gone. `wait` then still gives what it
+  /// printed. Programs that it has started itself go on.
+  val kill : &mut self -> async Result<(), Error>

@@ -40,6 +40,7 @@ const LANES: &str = concat!(include_str!("runtime/lanes.rs"), include_str!("runt
 const TEXT_LANES: &str = include_str!("runtime/text_lanes.rs");
 const THREADS: &str = include_str!("runtime/threads.rs");
 const NET: &str = include_str!("runtime/net.rs");
+const RUNNING: &str = include_str!("runtime/running.rs");
 const TOOLS: &str = include_str!("runtime/tools.rs");
 const SYSTEM: &str = include_str!("runtime/system.rs");
 const TASKS: &str = include_str!("runtime/tasks.rs");
@@ -356,7 +357,8 @@ impl<'a> Printer<'a> {
             self.out.push_str(THREADS);
         }
 
-        let has_net = self.out.contains("nz::net_");
+        let has_running = self.out.contains("nz::running_");
+        let has_net = has_running || self.out.contains("nz::net_");
         let has_tasks = has_tasks || self.out.contains("nz::waiters_");
 
         if has_tasks || has_net {
@@ -367,6 +369,10 @@ impl<'a> Printer<'a> {
             self.out.push_str(NET);
         }
 
+        if has_running {
+            self.out.push_str(RUNNING);
+        }
+
         if self.out.contains("nz::Tuple") {
             self.out.push_str(TUPLES);
         }
@@ -375,7 +381,7 @@ impl<'a> Printer<'a> {
             self.out.push_str(LOCKS);
         }
 
-        if ["nz::fs_", "nz::env_", "nz::process_"].iter().any(|n| self.out.contains(n)) {
+        if ["nz::fs_", "nz::env_", "nz::process_", "nz::running_"].iter().any(|n| self.out.contains(n)) {
             self.out.push_str(TOOLS);
             put!(self, "mod system {{\n{SYSTEM}}}\n");
         }

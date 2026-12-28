@@ -46,13 +46,13 @@ impl Socket {
     /// The system tells about it until its file is closed. It stays at one
     /// place until then.
     fn new(file: OwnedFd, peer: Option<SocketAddr>, is_ready: bool) -> io::Result<Rc<Socket>> {
-        Socket::watched(file, true, true, peer, is_ready)
+        Socket::watched(file, true, true, peer, is_ready, &[READ, WRITE])
     }
-    fn watched(file: OwnedFd, closes: bool, can_end: bool, peer: Option<SocketAddr>, is_ready: bool) -> io::Result<Rc<Socket>> {
+    fn watched(file: OwnedFd, closes: bool, can_end: bool, peer: Option<SocketAddr>, is_ready: bool, sides: &[usize]) -> io::Result<Rc<Socket>> {
         let file = ManuallyDrop::new(file);
         let end = || End { is_ready: Cell::new(is_ready), is_over: Cell::new(false), waiting: RefCell::default() };
         let socket = Rc::new(Socket { file, closes, can_end, peer, ends: [end(), end()] });
-        EVENTS.with(|events| events.watch(&socket))?;
+        EVENTS.with(|events| events.watch(&socket, sides))?;
         HERE.with(|h| h.look.set(Some(|time| EVENTS.with(|events| events.look(time)))));
         Ok(socket)
     }
@@ -73,29 +73,8 @@ impl Socket {
         end.is_over.set(end.is_over.get() || is_over && self.can_end);
         end.waiting.take().iter().for_each(wake);
     }
-    /// Waits until one of the ends may be ready.
-    async fn ready(&self, side: usize) -> Result<(), Problem> {
-        let end = &self.ends[side];
-
-        if end.is_ready.get() {
-            return Ok(());
-        }
-
-        HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() + 1));
-        let why = pause(None, || {
-            let mut waiting = end.waiting.borrow_mut();
-            let task = task();
-
-            if !end.is_ready.get() && !waiting.iter().any(|t| Rc::ptr_eq(t, &task)) {
-                waiting.push(task);
-            }
-
-            end.is_ready.get()
-        })
-        .await;
-        HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() - 1));
-        stopped(why)
-    }
+    /// Waits until one of its ends may be ready.
+    async fn ready(&self, side: usize) -> Result<(), Problem> { ready(&[&self.ends[side]]).await }
     /// Tries `work` whenever it can go on, until it has a result.
     async fn attempt<T>(&self, side: usize, mut work: impl FnMut() -> io::Result<T>) -> Result<T, Problem> {
         let limits = HERE.with(|h| h.limits.borrow().clone());
@@ -117,6 +96,35 @@ impl Socket {
         let end = &self.ends[side];
         end.is_ready.set(end.is_over.get());
     }
+}
+
+/// Waits until one of these may be ready.
+async fn ready(ends: &[&End]) -> Result<(), Problem> {
+    if ends.iter().any(|end| end.is_ready.get()) {
+        return Ok(());
+    }
+
+    HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() + 1));
+    let why = pause(None, || {
+        if ends.iter().any(|end| end.is_ready.get()) {
+            return true;
+        }
+
+        let task = task();
+
+        for end in ends {
+            let mut waiting = end.waiting.borrow_mut();
+
+            if !waiting.iter().any(|t| Rc::ptr_eq(t, &task)) {
+                waiting.push(task.clone());
+            }
+        }
+
+        false
+    })
+    .await;
+    HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() - 1));
+    stopped(why)
 }
 
 // ---- problems
@@ -189,7 +197,7 @@ fn here(listener: &Listener) -> io::Result<Rc<Socket>> {
         }
 
         let file = unsafe { OwnedFd::from_raw_fd(listener.socket.as_raw_fd()) };
-        let socket = Socket::watched(file, false, true, None, true)?;
+        let socket = Socket::watched(file, false, true, None, true, &[READ, WRITE])?;
         all.borrow_mut().push((listener.number, socket.clone()));
         Ok(socket)
     })
@@ -313,7 +321,7 @@ pub fn net_bind(address: Str<'_>) -> *mut u8 {
     let make = || {
         let socket = UdpSocket::bind(address.0)?;
         socket.set_nonblocking(true)?;
-        Socket::watched(socket.into(), true, false, None, true)
+        Socket::watched(socket.into(), true, false, None, true, &[READ, WRITE])
     };
     given(make().map_err(|e| of_address(address.0, e)))
 }
@@ -394,8 +402,8 @@ impl Events {
 
         Ok(self.queue.get().expect("it was just made").as_raw_fd())
     }
-    fn watch(&self, socket: &Rc<Socket>) -> io::Result<()> {
-        events::watch(self.queue()?, socket.file.as_raw_fd(), Rc::as_ptr(socket))
+    fn watch(&self, socket: &Rc<Socket>, sides: &[usize]) -> io::Result<()> {
+        events::watch(self.queue()?, socket.file.as_raw_fd(), Rc::as_ptr(socket), sides)
     }
     fn forget(&self, socket: &Socket) {
         if let Some(queue) = self.queue.get() {
@@ -436,10 +444,12 @@ mod events {
     }
 
     pub fn queue() -> io::Result<OwnedFd> { checked(unsafe { kqueue() }).map(|q| unsafe { OwnedFd::from_raw_fd(q) }) }
-    pub fn watch(queue: i32, file: i32, socket: *const Socket) -> io::Result<()> {
-        let event = |filter| Event { file: file as usize, filter, flags: ADD_AND_CLEAR, more: 0, data: 0, socket };
-        let new = [event(FOR_READ), event(FOR_WRITE)];
-        checked(unsafe { kevent(queue, new.as_ptr(), 2, std::ptr::null_mut(), 0, std::ptr::null()) }).map(|_| ())
+    pub fn watch(queue: i32, file: i32, socket: *const Socket, sides: &[usize]) -> io::Result<()> {
+        sides.iter().try_for_each(|side| {
+            let filter = if *side == READ { FOR_READ } else { FOR_WRITE };
+            let new = Event { file: file as usize, filter, flags: ADD_AND_CLEAR, more: 0, data: 0, socket };
+            checked(unsafe { kevent(queue, &new, 1, std::ptr::null_mut(), 0, std::ptr::null()) }).map(|_| ())
+        })
     }
     /// Closing the file does it.
     pub fn forget(_queue: i32, _file: i32) {}
@@ -482,7 +492,8 @@ mod events {
     pub fn queue() -> io::Result<OwnedFd> {
         checked(unsafe { epoll_create1(0x80000) }).map(|q| unsafe { OwnedFd::from_raw_fd(q) })
     }
-    pub fn watch(queue: i32, file: i32, socket: *const Socket) -> io::Result<()> {
+    /// The side that a pipe doesn't have gives no events.
+    pub fn watch(queue: i32, file: i32, socket: *const Socket, _sides: &[usize]) -> io::Result<()> {
         let mut event = Event { what: IN | OUT | PEER_DONE | ONLY_NEW, socket: socket as u64 };
         checked(unsafe { epoll_ctl(queue, 1, file, &mut event) }).map(|_| ())
     }

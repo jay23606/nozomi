@@ -35,6 +35,7 @@ pub const NAMES: &[&str] = &[
     "env_get",
     "env_set_current_dir",
     "process_run",
+    "process_run_bytes",
     "io_error",
 ];
 
@@ -57,7 +58,9 @@ fn without_system<'a>(name: &str, args: &[Value<'a>], span: &Span) -> R<'a, Valu
         "env_get" => Value::none(),
         "env_vars" => Value::list(vec![]),
         "env_current_dir" => not_here("the current folder", "there are no folders"),
-        "process_run" => not_here(&format!("cannot run `{}`", as_str(&args[0], span)?), "there are no other programs"),
+        "process_run" | "process_run_bytes" => {
+            not_here(&format!("cannot run `{}`", as_str(&args[0], span)?), "there are no other programs")
+        }
         _ => not_here(&as_str(&args[0], span)?, "there are no files"),
     })
 }

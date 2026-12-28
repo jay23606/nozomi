@@ -70,3 +70,15 @@ pub fn process_run(
     let ended = system::run(program.0, args.iter().map(|arg| &**arg), dir.0, vars, input.0);
     known(ended, |(code, signal, stdout, stderr)| (code, signal, stdout.into(), stderr.into()))
 }
+pub fn process_run_bytes(
+    program: Str<'_>,
+    args: List<'_, String>,
+    dir: Str<'_>,
+    vars: List<'_, (String, String)>,
+    input: List<'_, u8>,
+) -> Result<(Option<i32>, Option<i32>, Vector<u8>, Vector<u8>), Error> {
+    flush();
+    let vars = vars.iter().map(|(name, value)| (&**name, &**value));
+    let ended = system::run_bytes(program.0, args.iter().map(|arg| &**arg), dir.0, vars, input.0);
+    known(ended, |(code, signal, stdout, stderr)| (code, signal, vector_from(stdout), vector_from(stderr)))
+}

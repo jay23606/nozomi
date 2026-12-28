@@ -13,9 +13,7 @@ pub fn system<'a>(it: &mut Interp<'a>, name: &str, args: &[Value<'a>], span: &Sp
     Ok(match name {
         "fs_read" => result(system::read(&text(0)?), Value::str),
         "fs_write" => result(system::write(&text(0)?, &text(1)?), done),
-        "fs_read_bytes" => result(system::read_bytes(&text(0)?), |bytes| {
-            Value::list(bytes.into_iter().map(|b| Value::Int(b.into())).collect())
-        }),
+        "fs_read_bytes" => result(system::read_bytes(&text(0)?), byte_list),
         "fs_write_bytes" => result(system::write_bytes(&text(0)?, &bytes(&args[1], span)?), done),
         "fs_append" => result(system::append(&text(0)?, &text(1)?), done),
         "fs_append_bytes" => result(system::append_bytes(&text(0)?, &bytes(&args[1], span)?), done),
@@ -78,7 +76,7 @@ pub fn system<'a>(it: &mut Interp<'a>, name: &str, args: &[Value<'a>], span: &Sp
         }
         "env_current_dir" => result(system::current_dir(), Value::str),
         "env_set_current_dir" => result(system::set_current_dir(&text(0)?), done),
-        "process_run" => {
+        "process_run" | "process_run_bytes" => {
             it.flush();
             let given = texts(&args[1], span)?;
             let mut vars = Vec::new();
@@ -89,10 +87,19 @@ pub fn system<'a>(it: &mut Interp<'a>, name: &str, args: &[Value<'a>], span: &Sp
             }
 
             let vars = vars.iter().map(|(name, value)| (name.as_str(), value.as_str()));
-            let ended = system::run(&text(0)?, given.iter().map(String::as_str), &text(2)?, vars, &text(4)?);
+            let (program, folder, given) = (text(0)?, text(2)?, given.iter().map(String::as_str));
+            let number = |n: Option<i32>| option(n, |n| Value::Int(n.into()));
+
+            if name == "process_run" {
+                let ended = system::run(&program, given, &folder, vars, &text(4)?);
+                return Ok(result(ended, |(code, signal, stdout, stderr)| {
+                    Value::tuple(vec![number(code), number(signal), Value::str(stdout), Value::str(stderr)])
+                }));
+            }
+
+            let ended = system::run_bytes(&program, given, &folder, vars, &bytes(&args[4], span)?);
             result(ended, |(code, signal, stdout, stderr)| {
-                let number = |n: Option<i32>| option(n, |n| Value::Int(n.into()));
-                Value::tuple(vec![number(code), number(signal), Value::str(stdout), Value::str(stderr)])
+                Value::tuple(vec![number(code), number(signal), byte_list(stdout), byte_list(stderr)])
             })
         }
         _ => return err(span, format!("`{name}` isn't available in the interpreter")),
@@ -131,6 +138,10 @@ fn items<'a>(list: &Value<'a>, span: &Span) -> R<'a, Vec<Value<'a>>> {
         Value::List(items) => Ok(items.borrow().clone()),
         other => err(span, format!("expected a Vector, found {}", other.type_name())),
     }
+}
+
+fn byte_list<'a>(bytes: Vec<u8>) -> Value<'a> {
+    Value::list(bytes.into_iter().map(|b| Value::Int(b.into())).collect())
 }
 
 fn bytes<'a>(list: &Value<'a>, span: &Span) -> R<'a, Vec<u8>> {
