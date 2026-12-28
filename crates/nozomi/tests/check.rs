@@ -102,6 +102,18 @@ fn errors_are_found_everywhere() {
     for (file, errors) in [
         ("check-types.nz", &["error[type-mismatch]", "error[unknown-name]", "2 errors"][..]),
         ("check-ownership.nz", &["error[not-mutable]", "1 error"]),
+        (
+            "check-unused-generics.nz",
+            &[
+                "`self.items` was moved",
+                "`a` was moved",
+                "`items` was moved",
+                "`items` is still borrowed",
+                "`all` was moved",
+                "`x` was moved",
+                "6 errors",
+            ],
+        ),
     ] {
         let (code, _stdout, stderr) = check(&["check", &fixture(file)]);
         assert_eq!(code, Some(1));
@@ -110,6 +122,13 @@ fn errors_are_found_everywhere() {
             assert!(stderr.contains(error), "no {error}:\n{stderr}");
         }
     }
+}
+
+/// Nothing calls them, and each is right for some type.
+#[test]
+fn unused_generic_functions_can_be_right() {
+    let (code, _stdout, stderr) = check(&["check", &fixture("check-right-generics.nz")]);
+    assert!(code == Some(0) && !stderr.contains("error"), "{stderr}");
 }
 
 /// A module's file is checked as a part of its program, wherever `check`

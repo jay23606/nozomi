@@ -80,7 +80,7 @@ impl<'a> Lowerer<'a> {
         all.retain(|t| self.not_copied(t).is_none());
         all
     }
-    fn has_trait(&self, t: &Ty, tr: &str) -> bool {
+    pub(super) fn has_trait(&self, t: &Ty, tr: &str) -> bool {
         let own = |name: &str, tr: &str| self.t.impls.get(name).is_some_and(|all| all.iter().any(|own| own == tr));
         let is_std = ["Eq", "Ord", "Hash", "Copy", "Clone", "Debug", "Display", "Default"].contains(&tr);
 
@@ -93,7 +93,7 @@ impl<'a> Lowerer<'a> {
     }
 }
 
-fn params_in(t: &check::Ty, found: &mut BTreeSet<u32>) {
+pub(super) fn params_in(t: &check::Ty, found: &mut BTreeSet<u32>) {
     match t {
         check::Ty::Var(_) | check::Ty::Error => {}
         check::Ty::Param(p) => drop(found.insert(*p)),

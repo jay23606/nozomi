@@ -2,9 +2,12 @@
 
 use super::borrows::{borrow_count, borrows_in, has_borrow, without_borrows};
 use super::calls::mentions;
+use super::generic::params_in;
 use super::*;
+use crate::check::FLOATS;
 use crate::core::DynType;
 use crate::rust_crates::has_unnamed;
+use std::collections::BTreeSet;
 
 /// A function, and the type it is a method of.
 pub(super) type Root<'a> = (Option<String>, &'a FnDef);
@@ -43,7 +46,7 @@ impl<'a> Lowerer<'a> {
         &mut self,
         main: Option<&'a FnDef>,
         tests: &[&'a FnDef],
-        roots: &[Root<'a>],
+        [roots, generic]: &[Vec<Root<'a>>; 2],
         listed: Option<&Listed>,
     ) -> (Program, usize) {
         let mut p = Program { crates: self.crates.clone(), ..Program::default() };
@@ -70,6 +73,8 @@ impl<'a> Lowerer<'a> {
         let mut glue: HashMap<Ty, [Option<String>; 4]> = HashMap::new();
         let mut as_dyn = Vec::new();
         let mut roots = roots.iter();
+        // The generic functions that nothing calls, once the others are done.
+        let mut unused = None;
         let mut fns = Vec::new();
         // How many functions `main` needs.
         let mut used = None;
@@ -85,6 +90,13 @@ impl<'a> Lowerer<'a> {
                 self.is_used = false;
                 used.get_or_insert(fns.len());
                 self.root(self_name.clone(), def);
+                continue;
+            }
+
+            if let Some((self_name, def)) = unused.get_or_insert_with(|| self.unused(generic)).next() {
+                self.is_used = false;
+                used.get_or_insert(fns.len());
+                self.unused_generic(self_name, def);
                 continue;
             }
 
@@ -170,11 +182,10 @@ impl<'a> Lowerer<'a> {
         (self.instance(main, None, None, tys, None).0, args)
     }
 
-    /// The functions of the program that have no type parameters.
-    pub(super) fn roots(&self, file: &'a ast::File) -> Vec<Root<'a>> {
+    /// The functions of the program: those without type parameters, and the generic ones.
+    pub(super) fn roots(&self, file: &'a ast::File) -> [Vec<Root<'a>>; 2] {
         let is_library = |def: &FnDef| file.library.iter().any(|l| l.contains(&def.span.start));
         let is_rust = |name: &str| name.starts_with("Rust.");
-        let is_concrete = |def: &FnDef| self.t.fns.get(&(def as *const _)).is_some_and(is_concrete);
         let mut roots = Vec::new();
 
         for item in &file.items {
@@ -190,11 +201,64 @@ impl<'a> Lowerer<'a> {
         roots.retain(|(of, def)| {
             !is_library(def)
                 && !crate::rust_crates::is_foreign(def)
-                && is_concrete(def)
+                && self.t.fns.contains_key(&(*def as *const _))
                 && !is_rust(of.as_ref().unwrap_or(&def.name))
         });
         roots.sort_by_key(|(_, def)| def.span.start);
-        roots
+        let (concrete, generic) = roots.into_iter().partition(|(_, def)| is_concrete(&self.t.fns[&(*def as *const _)]));
+        [concrete, generic]
+    }
+
+    /// The ones that have no instance yet.
+    fn unused(&self, generic: &[Root<'a>]) -> std::vec::IntoIter<Root<'a>> {
+        let used: HashSet<*const FnDef> = self.names.keys().map(|key| key.0).collect();
+        let unused = generic.iter().filter(|(_, def)| !used.contains(&(*def as *const _)));
+        unused.cloned().collect::<Vec<_>>().into_iter()
+    }
+
+    /// An instance to look for mistakes in. Each type parameter is the type that allows the
+    /// most, so what is wrong here is wrong for all types that the program has.
+    fn unused_generic(&mut self, self_name: Option<String>, def: &'a FnDef) {
+        let id = def as *const _;
+        let of = self.t.self_types.get(&id).cloned();
+        let sig = self.t.fns[&id].clone();
+        let mut found = BTreeSet::new();
+        params_in(&sig, &mut found);
+        of.iter().for_each(|of| params_in(of, &mut found));
+        let mut subst = Subst::default();
+
+        for p in found {
+            // `T.Item` follows from `T`.
+            if !self.t.param_items.contains_key(&p) {
+                let Some(ty) = self.easiest_type(p) else { return };
+                subst.params.insert(p, ty);
+            }
+        }
+
+        let check::Ty::Fn(params, ret) = sig else { unreachable!("a function") };
+        self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
+        let types = params.iter().map(|p| self.ty_with(&p.ty, &subst)).collect();
+        let ret = self.ty_with(&ret, &subst);
+        let of = self_name.map(|name| Owner { name, ty: of.map(|of| self.ty_with(&of, &subst)) });
+        self.instance(def, of, None, types, Some(&ret));
+    }
+
+    /// A type with the bounds of this type parameter, if there is one: a number or another
+    /// small value if possible, since those can be used after a move.
+    fn easiest_type(&self, param: u32) -> Option<Ty> {
+        let bounds = &self.t.params[param as usize].1;
+        let has_all = |t: &Ty| bounds.iter().all(|tr| self.has_trait(t, tr));
+        let plain = INTS.iter().map(|n| Ty::Int(n)).chain(FLOATS.iter().map(|n| Ty::Float(n)));
+
+        if let Some(t) = plain.chain([Ty::Bool, Ty::Char, Ty::Str]).find(has_all) {
+            return Some(t);
+        }
+
+        let structs = self.structs.iter().filter(|(_, s)| s.generics.is_empty()).map(|(name, _)| name);
+        let enums = self.enums.iter().filter(|(_, e)| e.generics.is_empty()).map(|(name, _)| name);
+        let mut own: Vec<Ty> = structs.chain(enums).map(|name| Ty::Named(name.clone(), vec![])).collect();
+        own.retain(has_all);
+        own.into_iter().min_by_key(|t| (!self.is_copy(t), t.to_string()))
     }
 
     pub(super) fn root(&mut self, self_name: Option<String>, def: &'a FnDef) -> (String, Vec<Ty>, Ty) {

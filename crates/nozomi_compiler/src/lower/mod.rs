@@ -257,8 +257,8 @@ pub fn lower_tests<'a>(file: &'a ast::File, typed: Typed<'a>, crates: &'a Crates
     lower_from(file, typed, crates, What::Tests)
 }
 
-/// With every function of the program, also those that `main` doesn't use,
-/// except generic ones that nothing calls. It needs no `main`.
+/// With every function of the program, also those that `main` doesn't use. It
+/// needs no `main`.
 pub fn lower_all<'a>(file: &'a ast::File, typed: Typed<'a>, crates: &'a Crates) -> Result<Program, Vec<CheckError>> {
     lower_from(file, typed, crates, What::All)
 }
@@ -375,7 +375,7 @@ fn lower_from<'a>(
         return Err(l.errors);
     }
 
-    let roots = if let What::All = what { l.roots(file) } else { Vec::new() };
+    let roots = if let What::All = what { l.roots(file) } else { Default::default() };
     let is_test = |def: &&FnDef| file.tests.iter().any(|t| t.name == def.name);
     let functions = file.items.iter().filter_map(|i| if let ast::Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
     let functions: Vec<&FnDef> = functions.flatten().collect();
