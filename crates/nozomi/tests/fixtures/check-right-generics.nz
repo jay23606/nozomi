@@ -1,0 +1,77 @@
+/// Nothing calls these. Each is right for some type, so there is no error.
+trait Zero
+  val zero : () -> Self
+
+trait Shape
+  val sides : &self -> u32
+
+struct Pair<A, B>
+  a: A
+  b: B
+
+impl Pair<A, B>
+  let swap self : Pair<B, A> = Pair { a: self.b, b: self.a }
+  let first &self : &A = &self.a
+  let of (a: A) (b: B) : Pair<A, B> = Pair { a, b }
+
+// Only for numbers and other small values.
+let twice<T> (x: T) : (T, T) = (x, x)
+
+let first<T> (xs: &Vector<T>) : T = xs[0]
+
+let nothing_has_it<T: Zero> (n: usize) : Vector<T> = Vector.filled n T.zero
+
+let sides<T: Shape> (all: &Vector<T>) : u32 = all.map .sides |> .sum
+
+let most<T: Ord + Clone> (xs: &Vector<T>) : T? = xs.iter.max |> .map .clone
+
+let shown<T: Display> (xs: &Vector<T>) : String = xs.map (fun x -> "#{x}") |> .join ","
+
+let kept<T> (xs: Vector<T>) (keep: &T -> bool) : Vector<T> = (move xs).filter keep
+
+let forever () =
+  let mut n: u32 = 0
+  while true
+    n = n +% 1
+
+struct Count
+  at: u32
+
+impl Iterator for Count
+  type Item = String
+  let next &mut self : String? =
+    self.at += 1
+    Some "#{self.at}"
+
+struct Tree<T>
+  value: T
+  kids: Vector<Tree<T>>
+
+impl Tree<T>
+  let leaf (value: T) : Tree<T> = Tree { value, kids: [] }
+  let all &self : Vector<&T> =
+    let mut out = [&self.value]
+    for k in &self.kids
+      out.extend k.all
+    out
+  let map self (f: &T -> T) : Tree<T> =
+    let value = f &self.value
+    Tree { value, kids: (move self.kids).map (fun k -> k.map f) }
+
+let next_item<I: Iterator> (it: &mut I) : I.Item? =
+  let one = it.next
+  print "#{one.is_some}"
+  one
+
+let collect<I: Iterator> (it: I) (n: usize) : Vector<I.Item> =
+  let mut out = []
+  let mut it = it
+  for _ in 0..n
+    if let Some x = it.next then out.push x
+  out
+
+let async later<T> (x: T) : T = x
+
+let run<A, B> (f: A -> B) (g: B -> A) (x: A) : A = g (f x)
+
+let main () = print "fine"

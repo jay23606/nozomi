@@ -1,0 +1,45 @@
+trait Area
+  val area : &self -> f64
+
+struct Square
+  side: f64
+
+impl Area for Square
+  let area &self = self.side * self.side
+
+struct Stack<T>
+  items: Vector<T>
+
+impl Stack<T>
+  let new () : Stack<T> = Stack { items: [] }
+
+  let twice self : (Vector<T>, Vector<T>) =
+    let a = self.items
+    (a, self.items)
+
+let forever () =
+  let a = "abc".clone
+  let b = a
+  print a
+  while true
+    print b
+
+let both<T> (items: Vector<T>) : (Vector<T>, Vector<T>) = (items, items)
+
+let kept<T> (items: &mut Vector<T>) (one: T) : usize =
+  let lent = &items[0..]
+  items.push one
+  lent.len
+
+let largest<S: Area> (all: Vector<S>) : (f64, Vector<S>) =
+  let rest = all
+  let mut most = 0.0
+  for s in &all
+    most = most.max s.area
+  (most, rest)
+
+let apply<T, U> (x: Vector<T>) (f: Vector<T> -> U) : (U, Vector<T>) =
+  let made = f x
+  (made, x)
+
+let main () = print "a"
