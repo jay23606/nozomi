@@ -58,4 +58,4 @@ let main () =
   let bits: u32 = 6
   print "#{bits && 3} #{bits || 1} #{first [8]} #{("p", "q").0}"
   let mut rng = Random.Rng.seeded 1
-  print "#{rng.below 1} #{(Json.parse "[1]").is_ok}"
+  print "#{rng.below 1usize} #{(Json.parse "[1]").is_ok}"

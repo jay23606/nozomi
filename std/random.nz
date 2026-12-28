@@ -7,6 +7,19 @@ struct Rng
 const M1: u64 = 4294967087
 const M2: u64 = 4294944443
 
+impl Whole for u8
+impl Whole for u16
+impl Whole for u32
+impl Whole for u64
+impl Whole for u128
+impl Whole for usize
+impl Whole for i8
+impl Whole for i16
+impl Whole for i32
+impl Whole for i64
+impl Whole for i128
+impl Whole for isize
+
 impl Rng
   let seeded seed =
     let s = u64.from seed
@@ -30,7 +43,15 @@ impl Rng
     (a + M1 - b) % M1
 
   let below &mut self limit =
-    let limit = u64.from limit
+    let limit = Intrinsics.limit_of limit
+    if limit == 0 then Intrinsics.refuse "the limit of a random number must be above 0"
+
+    if limit > u128.from M1 then
+      Intrinsics.below_limit (self.large limit)
+    else
+      Intrinsics.below_limit (u128.from (self.small (u64.truncate_from limit)))
+
+  let small &mut self (limit: u64) : u64 =
     // Numbers past the last full round would favour the small ones.
     let rounds = M1 - M1 % limit
     let mut n = self.next
@@ -38,7 +59,16 @@ impl Rng
     while n >= rounds
       n = self.next
 
-    usize.from (n % limit)
+    n % limit
+
+  /// One number isn't enough here, so the lowest 16 bits come from another one.
+  let large &mut self (limit: u128) : u128 =
+    let highest = (limit - 1) >> 16
+
+    while true
+      let high = self.below (highest + 1)
+      let n = (high << 16) || u128.from (self.small 65536)
+      return n if n < limit
 
   let float &mut self = (f64.from self.next) / (f64.from M1)
 

@@ -53,7 +53,7 @@ impl Market
     self.sent[i] = order
     Message.Change { number: order.number, price: order.price, quantity: order.quantity }
 
-  let below &mut self limit = u32.truncate_from (self.random.below limit)
+  let below &mut self (limit: u32) = self.random.below limit
 
   let new_number &mut self =
     self.number += 1
@@ -66,7 +66,7 @@ impl Market
   /// Mostly a few steps away from the price, and sometimes a hundred. One of 50 wants to trade
   /// at once.
   let price_for &mut self side =
-    let widest = 2 << self.random.below 7
+    let widest = 2u32 << self.random.below 7
     let away = 1 + self.below widest
 
     if (side == .Buy) == (self.below 50 > 0) then self.price - away else self.price + away

@@ -1,0 +1,39 @@
+use Nozomi.Random.Rng
+
+/// How many of 4,000 numbers are in each quarter below the limit.
+let quarters (rng: &mut Rng) (limit: u64) =
+  let mut counts: Vector<u32> = Vector.filled 4 0
+
+  for _ in 0..4000u32
+    let n = rng.below limit
+    assert n < limit
+    counts[usize.from (n / (limit / 4 + 1))] += 1
+
+  counts
+
+let main () =
+  let mut rng = Rng.seeded 7
+
+  let byte: u8 = rng.below u8.MAX
+  let small = rng.below 1_000i16
+  let big = rng.below i64.MAX
+  print "#{byte} #{small} #{big} #{rng.below u64.MAX}"
+
+  // The same numbers, whatever the type is.
+  let mut a = Rng.seeded 3
+  let mut b = Rng.seeded 3
+
+  for _ in 0..100u32
+    assert u64.from (a.below 77u8) == b.below 77u64
+
+  // On both sides of the largest number that the generator gives.
+  for limit in [4294967087u64, 4294967088, 1 << 33, 1_000_000_000_000_000, u64.MAX]
+    let counts = quarters (&mut rng) limit
+    assert counts.iter |> .all (fun count -> *count > 850 && *count < 1150)
+
+  let wide = rng.below u128.MAX
+  assert wide > 1 << 100
+  print "#{wide} #{rng.below i128.MAX} #{rng.below 5isize}"
+
+  let start = 3u32 + rng.below 1
+  print "#{start} #{Random.below 1i32}"

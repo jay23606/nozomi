@@ -37,7 +37,7 @@ const MODULES: &[Part] = &[
         r#"{"a":[1,null]}"#,
     ),
     part("Math", "print (Math.gcd 12 18)", "6"),
-    part("Random", "print (Random.below 1)", "0"),
+    part("Random", "print (Random.below 1u32)", "0"),
     waiting(
         "Time",
         r#"let start = Time.now
