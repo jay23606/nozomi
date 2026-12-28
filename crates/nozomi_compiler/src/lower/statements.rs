@@ -519,13 +519,25 @@ impl<'a> Lowerer<'a> {
 
         while let Some(items) = self.lasting_items(&mut x, &mut kept) {
             if in_place || matches!(iter.kind, ExprKind::Move(_)) {
+                let has = |name: &str| matches!(x.ty.strip(), Ty::Named(n, _) if self.method_of(n, name).is_some());
                 let word = if in_place { "mut" } else { "move" };
+
+                let help = if in_place && has("ids") {
+                    "a loop over the ids can change them: `for id in nodes.ids`, and then `nodes[id]`".into()
+                } else if in_place && has("pop_front") && has("push_back") {
+                    "to change each one, take it out and put it back: `for _ in 0..line.len`, with `line.pop_front` \
+                     and `line.push_back x`. A Vector can change them in their place"
+                        .into()
+                } else {
+                    format!("leave out the `{word}`")
+                };
+
                 let e = self.error(
                     "move-out-of-borrow",
                     &iter.span,
                     "the `iter` of this type only lends its items to a loop",
                 );
-                e.help = Some(format!("leave out the `{word}`"));
+                e.help = Some(help);
                 return;
             }
 
