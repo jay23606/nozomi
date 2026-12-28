@@ -772,6 +772,12 @@ impl PartialEq for Str<'_> {
     fn eq(&self, o: &Self) -> bool { same_bytes(self.0.as_bytes(), o.0.as_bytes()) }
 }
 impl std::ops::Deref for Str<'_> { type Target = str; #[inline(always)] fn deref(&self) -> &str { self.0 } }
+impl<'a, T> IntoIterator for List<'a, T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+    #[inline(always)]
+    fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+}
 impl<T> std::ops::Deref for List<'_, T> { type Target = [T]; #[inline(always)] fn deref(&self) -> &[T] { self.0 } }
 impl Hash for Str<'_> { #[inline(always)] fn hash<H: std::hash::Hasher>(&self, h: &mut H) { h.write(self.0.as_bytes()) } }
 impl Show for Str<'_> {
@@ -1456,7 +1462,7 @@ pub fn items_last<T>(mut it: impl DoubleEndedIterator<Item = T>) -> Option<T> { 
 pub fn items_get<T>(mut it: impl Iterator<Item = T>, i: usize) -> Option<T> { it.nth(i) }
 // The steps of a chain. They do nothing until something asks for an item. Their
 // types have a name, so Rust knows that dropping one doesn't use what it borrows.
-use std::iter::{Enumerate, Filter, FilterMap, FlatMap, Map as Mapped, Skip, Take, Zip};
+use std::iter::{Copied, Enumerate, Filter, FilterMap, FlatMap, Map as Mapped, Skip, Take, Zip};
 pub fn steps_map<I: Iterator, U, F: FnMut(I::Item) -> U>(it: I, f: F) -> Mapped<I, F> { it.map(f) }
 pub fn steps_filter<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> Filter<I, F> { it.filter(f) }
 pub fn steps_filter_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> FilterCopied<I, F> { FilterCopied(it, f) }
@@ -1475,6 +1481,8 @@ impl<W, T, F: FnMut(&mut W) -> Option<T>> Iterator for Next<W, F> {
 }
 pub fn steps_filter_map<I: Iterator, U, F: FnMut(I::Item) -> Option<U>>(it: I, f: F) -> FilterMap<I, F> { it.filter_map(f) }
 pub fn steps_flat_map<I: Iterator, U: IntoIterator, F: FnMut(I::Item) -> U>(it: I, f: F) -> FlatMap<I, U, F> { it.flat_map(f) }
+pub fn steps_flat_map_lent<'a, I: Iterator, T: 'a, F: FnMut(I::Item) -> List<'a, T>>(it: I, f: F) -> FlatMap<I, List<'a, T>, F> { it.flat_map(f) }
+pub fn steps_flat_map_copied<'a, I: Iterator, T: Copy + 'a, F: FnMut(I::Item) -> List<'a, T>>(it: I, f: F) -> Copied<FlatMap<I, List<'a, T>, F>> { it.flat_map(f).copied() }
 pub fn steps_take_while<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> TakeWhile<I, ByBorrow<F>> { TakeWhile(Some(it), ByBorrow(f)) }
 pub fn steps_take_while_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> TakeWhile<I, ByCopy<F>> { TakeWhile(Some(it), ByCopy(f)) }
 pub fn steps_skip_while<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> SkipWhile<I, ByBorrow<F>> { SkipWhile(it, ByBorrow(f), true) }

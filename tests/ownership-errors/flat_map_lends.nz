@@ -1,0 +1,15 @@
+let main () =
+  let mut rows = [["a"], ["b"]]
+  let lent = rows.flat_map fun row -> row
+  rows.clear
+  print "#{lent:?}"
+
+  let mut maybe = [Some "a", None]
+  let found = maybe.filter_map fun m -> m
+  maybe.push None
+  print "#{found:?}"
+
+  let kept =
+    let short = [["c"]]
+    short.flat_map fun row -> row
+  print "#{kept:?}"
