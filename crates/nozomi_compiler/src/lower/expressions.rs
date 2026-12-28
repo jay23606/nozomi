@@ -498,6 +498,12 @@ impl<'a> Lowerer<'a> {
                 ex(Kind::Compare(op, bx(a), bx(b)), Ty::Bool, span)
             }
             _ if is_rust(a.ty.strip()) || is_rust(b.ty.strip()) => self.rust_operator(op.text(), vec![a, b], span),
+            Sub if matches!(a.ty.strip(), Ty::Named(name, _) if name == crate::link::INSTANT) => {
+                let t = a.ty.strip().clone();
+                let (args, actual) = (vec![self.own_as(a, &t), self.own_as(b, &t)], vec![t.clone(), t]);
+                let duration = self.named(crate::link::DURATION, vec![]);
+                self.library_method(crate::link::INSTANT, "since", args, actual, &duration.clone(), duration, span)
+            }
             _ => {
                 let t = a.ty.strip().clone();
                 let (a, b) = (self.own_as(a, &t), self.own_as(b, &t));

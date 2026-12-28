@@ -1,0 +1,8 @@
+let main () =
+  let start = Time.now
+  print (start - 5)
+  print (Time.now - secs 1)
+  print (secs 1 - start)
+  print (start + start)
+  let mut t = start
+  t -= start

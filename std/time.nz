@@ -29,6 +29,13 @@ struct Instant deriving Copy, Eq, Ord
 impl Instant
   let elapsed &self = Duration { nanos: Intrinsics.now - self.nanos }
 
+  /// `self - earlier`
+  let since self (earlier: Self) : Duration =
+    if self.nanos < earlier.nanos then
+      Intrinsics.refuse "a Duration can't be below zero, so it is `later - earlier`"
+
+    Duration { nanos: self.nanos - earlier.nanos }
+
 let now () = Instant { nanos: Intrinsics.now }
 
 let unix_secs () = Intrinsics.unix_millis / 1000

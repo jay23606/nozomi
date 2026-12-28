@@ -879,6 +879,12 @@ impl<'a> Checker<'a> {
             return t;
         }
 
+        let is_instant = |t: Ty| matches!(t, Ty::Con(name, _) if name == crate::link::INSTANT);
+
+        if op == Sub && is_instant(self.resolve(&lt)) && is_instant(self.resolve(&rt)) {
+            return con(crate::link::DURATION);
+        }
+
         if self.adds_durations(op, &lt, &rt) {
             self.expect(&lt, &rt, &b.span);
             return lt;

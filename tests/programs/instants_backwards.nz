@@ -1,0 +1,6 @@
+let main () =
+  let start = Time.now
+  let mut end = start
+  while end == start
+    end = Time.now
+  print (start - end)
