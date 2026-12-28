@@ -583,7 +583,11 @@ impl<'a> Lowerer<'a> {
             }
             "filter_map" => {
                 let Ty::Vector(u) = &ty else { return self.no_std(name, span) };
-                let found = self.held_result(&a(0), &[elem.clone()], &option((**u).clone()));
+                let found = match self.held_result(&a(0), &[elem.clone()], &option((**u).clone())) {
+                    // An optional value that stays lends what is in it.
+                    Ty::Ref(kept) if matches!(*kept, Ty::Option(_)) => option(u.clone().by_ref()),
+                    found => found,
+                };
                 let f = self.arg(&a(0), Some(&Ty::Fn(vec![elem], bx(found.clone()))));
                 let Ty::Option(u) = found else { return self.no_std(name, span) };
                 step("steps.filter_map", vec![items, f], *u, span)
@@ -591,8 +595,18 @@ impl<'a> Lowerer<'a> {
             "flat_map" => {
                 let all = self.held_result(&a(0), &[elem.clone()], &ty);
                 let f = self.arg(&a(0), Some(&Ty::Fn(vec![elem], bx(all.clone()))));
-                let Ty::Vector(u) = all else { return self.no_std(name, span) };
-                step("steps.flat_map", vec![items, f], *u, span)
+
+                match all {
+                    Ty::Vector(u) => step("steps.flat_map", vec![items, f], *u, span),
+                    // The items of a Vector that stays are copied or borrowed, as `items` does.
+                    Ty::Ref(list) => {
+                        let Ty::Vector(u) = *list else { return self.no_std(name, span) };
+                        let copy = self.is_copy(&u);
+                        let u = if copy { *u } else { u.by_ref() };
+                        step(if copy { "steps.flat_map_copied" } else { "steps.flat_map_lent" }, vec![items, f], u, span)
+                    }
+                    _ => self.no_std(name, span),
+                }
             }
             "take_while" | "skip_while" => {
                 let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at], bx(Ty::Bool))));

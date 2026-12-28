@@ -3142,6 +3142,9 @@ impl{args} nz::Show for {name}{args} {{
                 {
                     put!(self, ".map(nz::Tuple2::from)");
                 }
+                if n == "steps.flat_map_lent" && matches!(&e.ty, Ty::Vector(t) if is_wide(t)) {
+                    put!(self, ".map(nz::lend)");
+                }
                 if matches!(n, "steps.chunks" | "steps.windows") {
                     let chunk = if let Ty::Vector(chunk) = &e.ty { chunk.strip() } else { &e.ty };
                     let items = if let Ty::Vector(t) = chunk { self.lasting_items(t) } else { None };

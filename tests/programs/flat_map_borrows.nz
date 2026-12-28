@@ -1,0 +1,43 @@
+/// The function of `flat_map` can lend a Vector: what is in it is copied if that is cheap, and
+/// borrowed if not. The function of `filter_map` can lend an optional value the same way.
+struct Shelf
+  books: Vector<String>
+  pages: Vector<u32>
+
+impl Shelf
+  let titles &self : &Vector<String> = &self.books
+
+let all (shelves: &Vector<Shelf>) : Vector<&String> = shelves.flat_map fun s -> &s.books
+
+let main () =
+  let rows: Vector<Vector<u32>> = [[3, 1], [], [2]]
+  print "#{rows.flat_map (fun row -> row):?} #{rows.flat_map (fun row -> row) |> .sum}"
+  let names = [["b", "a"], ["c"]]
+  let lent = names.flat_map fun row -> row
+  print "#{lent:?} #{names:?}"
+  print (names.flat_map (fun row -> row) |> .map .upper |> .join ",")
+
+  let shelves = [Shelf { books: ["x", "yy"], pages: [10, 20] }, Shelf { books: ["zzz"], pages: [30] }]
+  print "#{all shelves:?} #{shelves.flat_map .titles |> .map .len:?}"
+  print (shelves.flat_map (fun s -> &s.pages) |> .filter (_ > 10) |> .sum)
+
+  // A part of a list, and the same list each time.
+  print "#{rows.flat_map (fun row -> &row[..row.len.min 1]):?}"
+  let twice: Vector<u8> = [1, 2]
+  print "#{twice.flat_map (fun _ -> &names[0]):?}"
+  let nested: Vector<Vector<Vector<u8>>> = [[[1], [2, 3]], [[4]]]
+  print "#{nested.flat_map (fun x -> x) |> .flat_map (fun x -> x):?}"
+
+  for name in names.flat_map fun row -> row
+    print name
+
+  // Vectors of its own are still moved.
+  print "#{(move names).flat_map (fun row -> row):?}"
+
+  let maybe = [Some "x", None, Some "zz"]
+  let found = maybe.filter_map fun m -> m
+  print "#{found:?} #{maybe.filter_map (fun m -> m) |> .map .len:?} #{maybe:?}"
+
+  let words = ["one"]
+  let some = [Some &words[0], None]
+  print "#{some.filter_map (fun m -> m):?} #{[[&words[0]], []].flat_map (fun row -> row):?}"
