@@ -673,14 +673,21 @@ impl<'a> Lowerer<'a> {
         // A `T` that is a borrow here isn't one for every `T`.
         let subst = &self.cx.subst;
         let chosen: Vec<Ty> = subst.vars.values().chain(subst.params.values()).cloned().collect();
+        let at = pat.span.start;
 
         if chosen.iter().any(|t| self.holds(t)) {
-            self.borrows.entry(pat.span.start).or_insert_with(|| borrows_in(ty));
+            if !self.borrows.contains_key(&at) {
+                self.borrows.insert(at, borrows_in(ty));
+                self.borrows_of_params.insert(at);
+            }
+        } else if self.borrows_of_params.remove(&at) {
+            // The first caller gave a borrow, and this one shows what is always borrowed.
+            self.borrows.insert(at, borrows_in(ty));
         } else {
             // A function is lowered once for the types it has alone, and those say nothing
             // about the borrows that its callers give: `tally text.words`.
             let new = borrows_in(ty);
-            let known = self.borrows.entry(pat.span.start).or_insert_with(|| new.clone());
+            let known = self.borrows.entry(at).or_insert_with(|| new.clone());
 
             if borrow_count(known) < borrow_count(&new) {
                 *known = new;

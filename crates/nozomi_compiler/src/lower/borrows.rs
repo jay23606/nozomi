@@ -33,6 +33,7 @@ impl<'a> Lowerer<'a> {
             }
             (Type::Path { args, .. }, ty) if args.iter().any(has_borrow) => match (args.as_slice(), ty) {
                 ([t], Ty::Vector(ty)) => Ty::Vector(bx(self.with_borrows(t, *ty))),
+                ([t], Ty::Future(ty)) => Ty::Future(bx(self.with_borrows(t, *ty))),
                 ([t], Ty::Option(ty)) => Ty::Option(bx(self.with_borrows(t, *ty))),
                 ([a, b], Ty::Result(x, y)) => Ty::Result(bx(self.with_borrows(a, *x)), bx(self.with_borrows(b, *y))),
                 (args, Ty::Map(k, v)) => {

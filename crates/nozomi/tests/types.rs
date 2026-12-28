@@ -111,7 +111,8 @@ fn its_output_is_the_same_program() {
         }
     }
 
-    let files = std::fs::read_dir(root().join("tests/programs")).unwrap().map(|f| f.unwrap().path());
+    let folders = ["tests/programs", "tests/native"].map(|name| std::fs::read_dir(root().join(name)).unwrap());
+    let files = folders.into_iter().flatten().map(|f| f.unwrap().path());
     let files: Vec<PathBuf> = files.filter(|f| f.extension().is_some_and(|e| e == "nz")).collect();
     let files = std::sync::Mutex::new(files.into_iter());
     std::thread::scope(|s| {
