@@ -72,6 +72,22 @@ pub fn log(text: String) {
     flush();
     eprintln!("[log] {}", &*text);
 }
+/// How many times `Test.check` was called, and what it says about its input.
+static CHECKS: Mutex<(usize, std::string::String)> = Mutex::new((0, std::string::String::new()));
+/// `nozomi test` asks for something with the argument after the number of the test.
+pub fn test_given() -> String {
+    let mut checks = CHECKS.lock().unwrap();
+    checks.0 += 1;
+
+    match std::env::args().nth(2) {
+        Some(asked) if crate::HIDDEN_ARGUMENTS == 3 => format!("{} {asked}", checks.0 - 1).into(),
+        _ => String::new(),
+    }
+}
+pub fn test_note(line: Str<'_>) {
+    let note = &mut CHECKS.lock().unwrap().1;
+    if line.0.is_empty() { note.clear() } else { note.push_str(line.0) }
+}
 /// `more` is what a Rust crate adds, before the calls.
 fn stop(message: &str, at: &str, more: &str) -> ! {
     // When several threads trap at once, only the first reports it.
@@ -82,6 +98,10 @@ fn stop(message: &str, at: &str, more: &str) -> ! {
     let place = if at.is_empty() { std::string::String::new() } else { format!("\n --> {at}") };
     // A panic here would call stop again while we hold FIRST.
     let _ = writeln!(std::io::stderr(), "error: {message}{place}{more}{}", calls::show(&calls::lines()));
+
+    if let Ok(checks) = CHECKS.try_lock() {
+        let _ = write!(std::io::stderr(), "{}", checks.1);
+    }
 
     std::process::exit(1)
 }

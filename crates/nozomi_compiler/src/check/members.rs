@@ -1060,6 +1060,8 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         ("Intrinsics", "fit") => "T -> ()",
         ("Intrinsics", "room_for") => "T -> usize -> ()",
         ("Intrinsics", "entropy") => "u32",
+        ("Intrinsics", "test_given") => "String",
+        ("Intrinsics", "test_note") => "String -> ()",
         ("Intrinsics", "now") => "u64",
         ("Intrinsics", "unix_millis") => "i64",
         ("Intrinsics", "sleep") => "u64 -> async u8",

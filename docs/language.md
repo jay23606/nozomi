@@ -993,7 +993,7 @@ write a type for each `_`. A listed method borrows all of `self`, unless its lin
 names the fields: `val note : &mut self { log } -> String -> ()`.
 
 `Set`, `Json`, `Math`, `Random`, `Time`, `Channel`, `Mutex`, `Net`, `Fs`, `Path`,
-`Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List`, `Pool`, `Texts`, `Block` and `Verify` do: `use Nozomi.Heap`. For a Rust
+`Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List`, `Pool`, `Texts`, `Block`, `Test` and `Verify` do: `use Nozomi.Heap`. For a Rust
 crate, list it under `[rust]` in `package.toml`, and write `use Rust.regex.Regex`. Rust's own library
 is there without that, as in `use Rust.std.time.Instant`. A Rust type can have
 a number in it: `Matrix<f64, 2, 3>`. Call a function through the name that says the
@@ -1046,6 +1046,37 @@ error: this isn't true: `try half 8 == 5`
 order.nz` takes one file, and `nozomi test half` those with `half` in their name.
 They run at the same time, so two tests shouldn't write the same file. A test can
 be `async`.
+
+`Test.check` runs a function with 100 made-up inputs. Values of your own types come
+from a function that takes the `&mut Gen`:
+
+```fsharp
+use Nozomi.Test
+
+struct Item
+  price: u32
+  is_sold: bool
+
+let item (gen: &mut Gen) = Item { price: gen.u32, is_sold: gen.bool }
+
+let unsold (items: &Vector<Item>) : Vector<&Item> =
+  items.filter (fun i -> !i.is_sold)
+
+#[test]
+let unsold_leaves_items_out () =
+  Test.check fun gen ->
+    let items = gen.vector (fun g -> item &mut g)
+    assert (unsold items).len <= items.len
+
+let main () = print (unsold [Item { price: 5, is_sold: false }]).len
+```
+
+```text
+1
+```
+
+If the function stops, `nozomi test` looks for a smaller input that stops it too, shows
+that one, and a number that makes the same inputs again: `nozomi test --seed 2751`.
 
 An example in a comment above a function or a type runs as a test too. It is
 indented by four spaces more than the comment:
@@ -1159,6 +1190,7 @@ value is marked with `!`, which isn't part of its name.
 | Floats | `sqrt`, `abs`, `floor`, `ceil`, `round`, `min x`, `max x`, `pow x`, `exp`, `ln`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `y.atan2 x`, `x.mul_add a b` (`x * a + b`, rounded once), `is_nan`, `is_infinite`, `is_finite`, `total_cmp x`, `f64.from n`, `f64.PI`, `f64.MAX`, `f64.MIN` and `f64.INFINITY`. They have no `Ord`: `xs.sort_with f64.total_cmp` |
 | `char` | `is_digit`, `is_alphabetic`, `is_alphanumeric`, `is_whitespace`, `is_uppercase`, `is_lowercase`, `to_digit`, `lower`, `upper` |
 | `Verify` | Needs `use Nozomi.Verify`. `Verify.check` tries every state of a model, and gives `Proved` with its `states`, or a `Problem`: [Every State of a Model](#every-state-of-a-model) |
+| `Test` | Needs `use Nozomi.Test`. `Test.check fun gen -> …` for a [`#[test]`](#tests), with `~cases:1000` before the `fun` for more inputs. `gen` makes a `bool`, `i32`, `u32`, `i64`, `u64`, `f64`, `char` or `string`, `below n`, `vector (fun g -> g.i32)` and `choose ["up", "down"]` |
 | `Time` | `secs n`, `millis n`, `micros n` and `nanos n` make a Duration (`as_secs`, `as_millis`, `as_micros`, `as_nanos`), with `+`, `-` and an order: `start.elapsed > secs 1 + millis 500`. `Time.now` gives an Instant (`elapsed`) for measuring, `Time.unix_secs` and `Time.unix_millis` the time since 1970 for logs, and `await Time.sleep d` waits |
 | `Io` | `Io.read_all`, `Io.read_line` (an Option), `Io.write_bytes bytes` |
 | `Fs` | `read path`, `write path text`, `read_bytes path`, `write_bytes path bytes`, `append path text`, `append_bytes path bytes`, `open path` (a File, for `file.read text`! and `file.read_bytes bytes`! in parts, [below](#large-files)), `create path` (a Writer, for `file.write text`!, `file.write_bytes bytes`! and `file.flush`!), `metadata path` (`size`, `is_file`, `is_dir`, `is_link` and `modified`), `read_dir path` (a sorted Vector of entries with `name`, `path`, `is_file`, `is_dir` and `is_link`), `mkdir_all path`, `remove path` (never a full folder), `remove_all path` (a folder with everything in it), `rename from to`, `copy from to`: all give a Result. `exists path`, `is_file path` and `is_dir path` give a bool |
@@ -1168,7 +1200,7 @@ value is marked with `!`, which isn't part of its name.
 
 `nozomi guide Json` shows the types and the docs of a library module: `Block`,
 `Channel`, `Deque`, `Env`, `Fs`, `Heap`, `Json`, `List`, `Math`, `Mutex`, `Net`, `Path`, `Pool`, `Process`,
-`Random`, `Set`, `SortedMap`, `Texts`, `Time` or `Verify`.
+`Random`, `Set`, `SortedMap`, `Test`, `Texts`, `Time` or `Verify`.
 
 ## Habits That Give Errors
 

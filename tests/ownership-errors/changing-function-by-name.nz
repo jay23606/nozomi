@@ -1,0 +1,13 @@
+struct Counter
+  n: u32
+
+let next (counter: &mut Counter) : u32 =
+  counter.n += 1
+  counter.n
+
+let twice (counter: &mut Counter) (f: &mut Counter -> u32) = f counter + f counter
+
+let main () =
+  let mut counter = Counter { n: 0 }
+  print (twice &mut counter fun c -> next &mut c)
+  print (twice &mut counter next)

@@ -1,6 +1,8 @@
 //! `nozomi test`: runs the functions with `#[test]` above them, each on its
 //! own, and shows what went wrong in those that fail.
 
+mod smallest;
+
 use crate::report::build_failed;
 use crate::{ready, Ready};
 use nozomi_compiler::ast::{File, Test};
@@ -12,11 +14,14 @@ use nozomi_compiler::program::{files_with_tests, main_file, same_file};
 use nozomi_compiler::report::{drawn, stopped_at};
 use nozomi_compiler::small_blocks::keep_blocks;
 use nozomi_compiler::{eval, miri};
+use smallest::{explained, Seed};
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// A program, and the files whose tests to run: all of them if there are none.
 struct Chosen {
@@ -31,13 +36,28 @@ enum Runner {
     Miri(Box<miri::Checked>),
 }
 
-pub fn command(args: &[String]) -> ExitCode {
-    let (flags, args): (Vec<&String>, Vec<&String>) = args.iter().partition(|a| a.starts_with("--"));
+/// What a test that failed said, and how it ended.
+enum Failed {
+    Itself(String),
+    /// By a signal, or by Miri.
+    Stopped(String),
+}
 
-    if let Some(flag) = flags.iter().find(|f| **f != "--check-unsafe") {
-        eprintln!("`nozomi test` has no `{flag}`");
-        return ExitCode::FAILURE;
-    }
+/// What the command line says about all tests.
+struct Options {
+    in_miri: bool,
+    /// For the inputs of `Test.check`.
+    seed: u32,
+}
+
+pub fn command(args: &[String]) -> ExitCode {
+    let (options, args) = match read_options(args) {
+        Ok(read) => read,
+        Err(problem) => {
+            eprintln!("{problem}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     let is_path = |a: &&str| a.ends_with(".nz") || a.ends_with(".nzi") || Path::new(a).exists();
     let (mut paths, names): (Vec<&str>, Vec<&str>) = args.iter().map(|a| a.as_str()).partition(is_path);
@@ -49,7 +69,7 @@ pub fn command(args: &[String]) -> ExitCode {
     let (mut passed, mut failed, mut broken) = (0, 0, Vec::new());
 
     for program in choose(&paths) {
-        match run_all(&program, &names, !flags.is_empty()) {
+        match run_all(&program, &names, &options) {
             Ok((good, bad)) => (passed, failed) = (passed + good, failed + bad),
             Err(_) => broken.push(program.main),
         }
@@ -70,6 +90,28 @@ pub fn command(args: &[String]) -> ExitCode {
 
     broken.iter().for_each(|main| eprintln!("the tests of `{}` didn't run", main.display()));
     ExitCode::from((failed > 0 || !broken.is_empty()) as u8)
+}
+
+fn read_options(args: &[String]) -> Result<(Options, Vec<&String>), String> {
+    let mut options = Options { in_miri: false, seed: RandomState::new().build_hasher().finish() as u32 % 1_000_000 };
+    let mut others = Vec::new();
+    let mut args = args.iter();
+
+    while let Some(arg) = args.next() {
+        let (name, value) = arg.split_once('=').map_or((arg.as_str(), None), |(name, value)| (name, Some(value)));
+
+        match name {
+            "--check-unsafe" if value.is_none() => options.in_miri = true,
+            "--seed" => {
+                let seed = value.or_else(|| args.next().map(|a| a.as_str())).and_then(|seed| seed.parse().ok());
+                options.seed = seed.ok_or("`--seed` needs the number that a failed test shows: `--seed 2751`")?;
+            }
+            _ if arg.starts_with("--") => return Err(format!("`nozomi test` has no `{arg}`")),
+            _ => others.push(arg),
+        }
+    }
+
+    Ok((options, others))
 }
 
 fn choose(paths: &[&str]) -> Vec<Chosen> {
@@ -100,14 +142,14 @@ fn choose(paths: &[&str]) -> Vec<Chosen> {
 }
 
 /// Run the tests of one program: how many passed, and how many failed.
-fn run_all(program: &Chosen, names: &[&str], in_miri: bool) -> Result<(usize, usize), ExitCode> {
+fn run_all(program: &Chosen, names: &[&str], options: &Options) -> Result<(usize, usize), ExitCode> {
     let path = &*program.main.to_string_lossy();
     let source = std::fs::read_to_string(path).map_err(|e| {
         eprintln!("{path}: {e}");
         ExitCode::FAILURE
     })?;
     let work = Work::new("test");
-    let prepared = prepare(path, &source, &work.folder, in_miri);
+    let prepared = prepare(path, &source, &work.folder, options.in_miri);
     let result = prepared.map(|(runner, tests, sources)| {
         let is_chosen = |test: &Test| {
             // An example can be in `order.nzi`.
@@ -118,7 +160,7 @@ fn run_all(program: &Chosen, names: &[&str], in_miri: bool) -> Result<(usize, us
             is_here && (names.is_empty() || names.iter().any(|name| test.name.contains(name)))
         };
         let tests: Vec<(usize, &Test)> = tests.iter().enumerate().filter(|(_, t)| is_chosen(t)).collect();
-        let failed = run_each(&runner, &tests, &sources, &work.folder);
+        let failed = run_each(&runner, &tests, &sources, &work.folder, options.seed);
         (tests.len() - failed, failed)
     });
     result
@@ -141,14 +183,30 @@ fn prepare(path: &str, source: &str, work: &Path, in_miri: bool) -> Result<(Runn
 }
 
 /// Run these tests on every core, and give how many failed.
-fn run_each(runner: &Runner, tests: &[(usize, &Test)], sources: &Sources, work: &Path) -> usize {
+fn run_each(runner: &Runner, tests: &[(usize, &Test)], sources: &Sources, work: &Path, seed: u32) -> usize {
     let (next, results) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    // Miri takes about a second for a large input.
+    let in_miri = matches!(runner, Runner::Miri(_));
+    let most_cases = if in_miri { 10 } else { u32::MAX };
+    let has_checks = sources.files().any(|(path, ..)| path == "std/test.nz");
     let run = || {
         keep_blocks();
 
         while let Some((number, test)) = tests.get(next.fetch_add(1, Ordering::Relaxed)) {
-            let said = runner.run(*number, test, sources, work);
+            let run = |asked: &str, until| runner.run(*number, test, sources, work, asked, until);
+            let command =
+                format!("nozomi test {}{} --seed {seed}", test.name, if in_miri { " --check-unsafe" } else { "" });
+            let seed = Seed { number: seed, command };
+            let said = match run(&format!("{most_cases} {}", seed.number), None) {
+                Ok(()) => Ok(()),
+                Err(Failed::Itself(said)) => Err(explained(said, &seed, |asked, until| {
+                    run(asked, Some(until)).map_err(|(Failed::Itself(said) | Failed::Stopped(said))| said)
+                })),
+                // It had no time to say what its input was.
+                Err(Failed::Stopped(said)) if has_checks => Err(format!("{}\n{}", said.trim_end(), seed.again())),
+                Err(Failed::Stopped(said)) => Err(said),
+            };
             results.lock().unwrap().push((*number, *test, said));
         }
     };
@@ -173,8 +231,17 @@ fn run_each(runner: &Runner, tests: &[(usize, &Test)], sources: &Sources, work: 
 }
 
 impl Runner {
-    /// What a test printed, if it failed.
-    fn run(&self, number: usize, test: &Test, sources: &Sources, work: &Path) -> Result<(), String> {
+    /// What a test printed, if it failed. `asked` is for `Test.check`. If the test still
+    /// runs after `until`, it is stopped.
+    fn run(
+        &self,
+        number: usize,
+        test: &Test,
+        sources: &Sources,
+        work: &Path,
+        asked: &str,
+        until: Option<Instant>,
+    ) -> Result<(), Failed> {
         match self {
             Runner::Interpreter(file, facts) => {
                 let (result, mut said) = eval::run_test(file, &test.name, facts.clone());
@@ -185,36 +252,52 @@ impl Runner {
                     Err(e) => said.push_str(&stopped_at(sources, &e)),
                 }
 
-                Err(said)
+                Err(Failed::Itself(said))
             }
             Runner::Program(program) => {
-                let (file, out) = output(work, number)?;
-                let error = out.try_clone().map_err(|e| e.to_string())?;
+                let (file, out) = output(work, number).map_err(Failed::Itself)?;
+                let error = out.try_clone().map_err(|e| Failed::Itself(e.to_string()))?;
                 let mut command = Command::new(program);
-                let command = command.arg(number.to_string()).stdin(Stdio::null()).stdout(out).stderr(error);
-                let status = command.status().map_err(|e| format!("cannot run the test: {e}"))?;
+                let command = command.args([&number.to_string(), asked]).stdin(Stdio::null()).stdout(out).stderr(error);
+                let status = command.spawn().and_then(|child| wait(child, until));
+                let status = status.map_err(|e| Failed::Itself(format!("cannot run the test: {e}")))?;
 
                 match status.success() {
                     true => Ok(()),
-                    false if status.code() == Some(1) => Err(read(&file)),
-                    false => Err(format!("{}it was stopped: {status}", read(&file))),
+                    false if status.code() == Some(1) => Err(Failed::Itself(read(&file))),
+                    false => Err(Failed::Stopped(format!("{}it was stopped: {status}", read(&file)))),
                 }
             }
             Runner::Miri(program) => {
-                let (file, mut out) = output(work, number)?;
-                let own = out.try_clone().map_err(|e| e.to_string())?;
+                let (file, mut out) = output(work, number).map_err(Failed::Itself)?;
+                let own = out.try_clone().map_err(|e| Failed::Itself(e.to_string()))?;
                 let mut say = |line: &str| drop(writeln!(out, "{line}"));
 
-                match program.run(&[number.to_string()], own.into(), &mut say) {
+                match program.run(&[number.to_string(), asked.into()], own.into(), &mut say) {
                     Ok((0, None)) => Ok(()),
-                    Ok((_, None)) => Err(read(&file)),
-                    Ok((_, Some(e))) => Err(read(&file) + &drawn(&program.built.sources, &e, "error")),
-                    Err(BuildError::Tool(problem) | BuildError::Elsewhere(problem)) => Err(problem),
-                    Err(BuildError::Program(..)) => Err("Miri can't run it".into()),
+                    Ok((_, None)) => Err(Failed::Itself(read(&file))),
+                    Ok((_, Some(e))) => Err(Failed::Stopped(read(&file) + &drawn(&program.built.sources, &e, "error"))),
+                    Err(BuildError::Tool(problem) | BuildError::Elsewhere(problem)) => Err(Failed::Itself(problem)),
+                    Err(BuildError::Program(..)) => Err(Failed::Itself("Miri can't run it".into())),
                 }
             }
         }
     }
+}
+
+fn wait(mut child: Child, until: Option<Instant>) -> std::io::Result<ExitStatus> {
+    let Some(until) = until else { return child.wait() };
+
+    while Instant::now() < until {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+
+        std::thread::sleep(Duration::from_millis(1));
+    }
+
+    child.kill()?;
+    child.wait()
 }
 
 /// A file for everything that a test prints.

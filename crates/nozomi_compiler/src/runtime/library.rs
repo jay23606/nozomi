@@ -32,6 +32,10 @@ pub fn message(e: Error) -> std::string::String {
     rust_text(e.0)
 }
 
+/// `Test.check` in a crate: nobody asks, and a panic has no place for its input.
+pub fn test_given() -> String { String::new() }
+pub fn test_note(_: Str<'_>) {}
+
 /// For `Env.args`.
 fn command_line() -> Vec<std::string::String> {
     std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect()
