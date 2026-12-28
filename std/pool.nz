@@ -13,6 +13,11 @@ struct PoolItems<T>
   pool: &Pool<T>
   at: usize
 
+/// Borrows nothing, so a loop over the ids can change the pool.
+struct PoolIds<T>
+  given: u32
+  count: u32
+
 impl Pool<T>
   let new () = Self { slots: Block.new 0, count: 0 }
 
@@ -41,6 +46,7 @@ impl Pool<T>
     unsafe self.slots.at i
 
   let iter &self = PoolItems { pool: &self, at: 0 }
+  let ids &self : PoolIds<T> = PoolIds { given: 0, count: self.count }
 
 impl Iterator for PoolItems<T>
   type Item = &T
@@ -50,6 +56,14 @@ impl Iterator for PoolItems<T>
     return None if i == self.pool.len
     self.at += 1
     Some (self.pool.item i)
+
+impl Iterator for PoolIds<T>
+  type Item = Id<T>
+
+  let next &mut self =
+    return None if self.given == self.count
+    self.given += 1
+    Some (Id { number: NonZeroU32 { value: self.given } })
 
 impl Drop for Pool<T>
   let drop &mut self =

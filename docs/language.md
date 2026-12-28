@@ -1149,7 +1149,7 @@ value is marked with `!`, which isn't part of its name.
 | `Set<T>` | `from xs` (it takes the items, and `xs.to_set` lends them), `len`, `contains x`, `insert x`!, `remove x`!, `union s`, `intersection s`, `difference s`, `to_vector`, and `==` in any order |
 | `Range<T>` | `start`, `end` (the one after the last), and what a Vector has that doesn't change it, as in `(0..n).reversed`. As an argument it needs parentheses: `text.get (2..5)` |
 | `Deque<T>` | Needs `use Nozomi.Deque`. A queue with two ends: `new`, `len`, `is_empty`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `iter` |
-| `Pool<T>` | Needs `use Nozomi.Pool`. `Pool.new`, `nodes.add item`! gives an `Id<T>`, `nodes.len`, `nodes[id]` for reading or changing, `for node in nodes` in insertion order. Use an id only with its own pool. Both `Id<T>` and `Id<T>?` take four bytes |
+| `Pool<T>` | Needs `use Nozomi.Pool`. `Pool.new`, `nodes.add item`! gives an `Id<T>`, `nodes.len`, `nodes[id]` for reading or changing, `for node in nodes` in insertion order, and `for id in nodes.ids` to change them in the loop. Use an id only with its own pool. Both `Id<T>` and `Id<T>?` take four bytes |
 | `Texts` | Needs `use Nozomi.Texts`. Many short texts in one block. `Texts.new`, `words.push text`!, `words.len`, `words[i]`, `for word in words` in insertion order. A read borrows the list. Use `words[i].clone` to keep a copy across a push |
 | `Heap<T>` | Needs `use Nozomi.Heap`. A priority queue: `new`, `len`, `is_empty`, `push x`!, `pop`! (the largest first) |
 | `Block<T>` | Needs `use Nozomi.Block`. Raw memory that the library's own types are made of, mostly `unsafe` (`nozomi guide Block`). Prefer a Vector |
