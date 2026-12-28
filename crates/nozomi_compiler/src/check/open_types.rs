@@ -152,6 +152,16 @@ impl Checker<'_> {
         }
     }
 
+    /// The last place is the parameter `n` of a method whose trait says what it borrows. The
+    /// function itself doesn't show that when the borrow is of a number or another small value.
+    pub(super) fn note_promised(&mut self, def: &FnDef, n: usize) {
+        let Some(val) = self.promised.get(&(def as *const _)) else { return };
+
+        if let Some(open) = self.open.as_mut().and_then(|all| all.last_mut()) {
+            open.written = val.params.get(n).map(|p| p.ty.clone());
+        }
+    }
+
     /// The last place is a name for this value: a `fun` says in its parameters
     /// what it borrows.
     pub(super) fn note_borrows_of(&mut self, value: &Expr) {

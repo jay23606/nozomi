@@ -1099,7 +1099,7 @@ impl<'a> Checker<'a> {
         self.note_generics(def, params, ret);
         let mut names: Vec<String> = Vec::new();
 
-        for (p, fp) in def.params.iter().zip(params[i..].iter()) {
+        for (n, (p, fp)) in def.params.iter().zip(params[i..].iter()).enumerate() {
             if let Some(d) = &p.default {
                 let dt = self.infer(d);
                 self.expect(&fp.ty, &dt, &d.span);
@@ -1107,6 +1107,7 @@ impl<'a> Checker<'a> {
 
             let place = if p.label.is_some() { Place::Label } else { Place::Parameter };
             self.note_open(place, &p.pat.span, &fp.ty);
+            self.note_promised(def, n);
             let mut binds = Vec::new();
             self.pat(&p.pat, &fp.ty, &mut binds);
             let help = "take the value by a name, and `match` it in the body";
