@@ -2768,7 +2768,7 @@ impl{args} nz::Show for {name}{args} {{
 
                     let body = match (s.kind, s.precision) {
                         (Some('?'), _) => show("out", true),
-                        (Some(_), _) => "out.push_str(&format!(\"{:x}\", *v))".into(),
+                        (Some(kind), _) => format!("out.push_str(&format!(\"{{:{kind}}}\", *v))"),
                         (None, Some(p)) => format!("out.push_str(&format!(\"{{:.{p}}}\", *v))"),
                         _ => show("out", false),
                     };
@@ -3026,7 +3026,7 @@ impl{args} nz::Show for {name}{args} {{
             }
             _ => {
                 let turbofish = match (n, &e.ty) {
-                    ("string.parse", Ty::Result(t, _)) => format!("::<{}>", self.ty(t)),
+                    ("string.parse" | "string.parse_base", Ty::Result(t, _)) => format!("::<{}>", self.ty(t)),
                     ("alloc" | "ptr.null" | "ptr.null_mut", Ty::Ptr(t, _)) => format!("::<{}>", self.ty(t)),
                     ("lanes.all" | "lanes.load", Ty::Lanes(of, n)) => format!("::<{of}, {n}>"),
                     ("lanes.from", Ty::Lanes(of, count)) => format!("::<{of}, _, {count}>"),
@@ -3066,6 +3066,7 @@ impl{args} nz::Show for {name}{args} {{
                         | "items.min"
                         | "int.abs"
                         | "int.pow"
+                        | "string.parse_base"
                         | "int.from"
                         | "int.truncate_from"
                         | "int.from_le_bytes"

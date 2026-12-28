@@ -1473,7 +1473,7 @@ fn a_wrong_format_says_which_there_are() {
     for (spec, help) in [
         ("k", "there can be a width (`8`, `<8`, `>8`, `^8` or `08`)"),
         (".2f", "then places after the point (`.2`)"),
-        ("02X", "write `\"#{n:02x}\".upper` for large ones"),
+        ("02B", "then `x` or `X` for hexadecimal"),
     ] {
         let path = file("format", &format!("let main () =\n  let n: u8 = 200\n  print \"#{{n:{spec}}}\"\n"));
         let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);

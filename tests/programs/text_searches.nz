@@ -1,0 +1,25 @@
+let places (text: &String) (word: &String) : Vector<usize> =
+  let mut found = []
+  let mut from: usize = 0
+
+  while true
+    let Some at = text.find_from from word else break
+    found.push at
+    from = at + 1
+
+  found
+
+let read (text: &String) (base: u32) : Result<u8, String> = text.parse_base base
+
+let main () =
+  print "#{places "a,b,,c" ",":?} #{places "aaaa" "aa":?} #{places "čaj če" "č":?}"
+  let text = "one two one"
+  let c = 'o'
+  print "#{text.find_from 1 "one":?} #{text.find_from 9 "one":?} #{text.find_from 5 c:?}"
+  print "#{text.find_from 11 "":?} #{text.find_from 12 "":?} #{text.find_from usize.MAX "one":?}"
+  print "#{"one two".repeat 30 |> .find_from 100 "two":?}"
+  print "#{read "ff" 16:?} #{read "FF" 16:?} #{read "100" 16:?} #{read "0xff" 16:?} #{read " 11 " 2:?}"
+  let n: i64 = "-7fffffff".parse_base 16 |> .unwrap
+  let wide: u128 = "zz".parse_base 36 |> .unwrap
+  print "#{n} #{wide} #{"".parse_base 10 |> .unwrap_or 5u16}"
+  print "#{255u8:X} #{48879u32:08X} #{-1i16:X} #{-1i16:x} [#{171u8:>4X}]"

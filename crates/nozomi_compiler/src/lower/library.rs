@@ -64,7 +64,7 @@ impl<'a> Lowerer<'a> {
 
         match &base {
             Ty::Str => {
-                // `r` reads, `m` changes, `c` is a char, `n` a usize, `p` a part.
+                // `r` reads, `m` changes, `c` is a char, `n` a usize, `b` a base, `p` a part.
                 let modes = match name {
                     "len" | "is_empty" | "trim" | "trim_start" | "trim_end" | "lines" | "words" | "chars" | "bytes" => {
                         "r"
@@ -76,6 +76,8 @@ impl<'a> Lowerer<'a> {
                     "contains" | "starts_with" | "ends_with" | "split" | "find" => "rr",
                     "replace" => "rrr",
                     "repeat" => "rn",
+                    "find_from" => "rnr",
+                    "parse_base" => "rb",
                     "get" => "rp",
                     _ => return self.no_std(name, span),
                 };
@@ -86,6 +88,7 @@ impl<'a> Lowerer<'a> {
                     let t = match m {
                         'c' => Ty::Char,
                         'n' => usize_.clone(),
+                        'b' => Ty::Int("u32"),
                         'p' => Ty::Range(bx(usize_.clone())),
                         _ => Ty::Str.by_ref(),
                     };
@@ -97,6 +100,8 @@ impl<'a> Lowerer<'a> {
                     "lower" => std("string.lower", xs, ty),
                     "upper" => std("string.upper", xs, ty),
                     "parse" => std("string.parse", xs, ty),
+                    "parse_base" => std("string.parse_base", xs, ty),
+                    "find_from" => self.core_string("search_from", xs, ty, span),
                     "bytes" | "trim" | "trim_start" | "trim_end" => self.core_string(name, xs, ty.by_ref(), span),
                     "lines" | "words" | "split" => self.core_string(name, xs, vector(Ty::Str.by_ref()), span),
                     "get" => self.core_string(name, xs, option(Ty::Str.by_ref()), span),

@@ -445,7 +445,7 @@ impl<'a> Lowerer<'a> {
                     if let Some(s) = spec {
                         if parse_spec(s).is_none() {
                             let e = self.error("format-spec", &expr.span, format!("`{s}` is not a format spec"));
-                            e.help = Some(spec_help(s));
+                            e.help = Some(spec_help().into());
                         }
                     }
 

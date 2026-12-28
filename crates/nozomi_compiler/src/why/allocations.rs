@@ -293,7 +293,7 @@ impl<'a> Places<'a> {
 }
 
 /// They only get memory when they fail.
-const FAILING: [&str; 3] = ["string.parse", "int.try_from", "char.try_from"];
+const FAILING: [&str; 4] = ["string.parse", "string.parse_base", "int.try_from", "char.try_from"];
 
 fn is_for_an_error(node: &Node) -> bool {
     matches!(node, Node::Expr(Expr { kind: Kind::Std(name, _), .. }) if FAILING.contains(name))

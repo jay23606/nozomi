@@ -76,6 +76,7 @@ pub trait Int: Num + Ord {
     fn turn(self, left: u32) -> Self;
     fn bytes(self, is_little: bool) -> Vector<u8>;
     fn of_bytes(bytes: &[u8], is_little: bool) -> Option<Self>;
+    fn of_base(text: &str, base: u32) -> Option<Self>;
     fn narrow(n: i128) -> Option<Self>;
     fn narrow_unsigned(n: u128) -> Option<Self>;
     /// The low bits of `n`.
@@ -176,6 +177,7 @@ macro_rules! ints { ($($t:ident)*) => { $(
             let bytes = bytes.try_into().ok()?;
             Some(if is_little { Self::from_le_bytes(bytes) } else { Self::from_be_bytes(bytes) })
         }
+        fn of_base(text: &str, base: u32) -> Option<Self> { Self::from_str_radix(text, base).ok() }
         fn narrow(n: i128) -> Option<Self> { n.try_into().ok() }
         fn narrow_unsigned(n: u128) -> Option<Self> { n.try_into().ok() }
         fn cut(n: u128) -> Self { n as $t }
@@ -1118,6 +1120,10 @@ pub fn string_parse<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> {
     let bytes = s.as_bytes();
     let number = if may_be_space(bytes.first()) || may_be_space(bytes.last()) { s.0.trim() } else { s.0 };
     number.parse().map_err(|_| not_a_number(s.0))
+}
+pub fn string_parse_base<T: Int>(s: Str<'_>, base: u32, at: &str) -> Result<T, String> {
+    if !(2..=36).contains(&base) { trap("a base is a number from 2 to 36", at) }
+    T::of_base(s.0.trim(), base).ok_or_else(|| format!("`{}` is not a number with base {base}", s.0).into())
 }
 #[cold]
 fn not_a_number(s: &str) -> String { format!("`{s}` is not a number").into() }

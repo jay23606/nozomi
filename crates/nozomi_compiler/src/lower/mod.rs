@@ -689,7 +689,7 @@ fn diverges(e: &Expr) -> bool {
     matches!(e.kind, Kind::Return(_) | Kind::Break | Kind::Continue | Kind::Todo)
 }
 
-/// `[align][width][.precision][?|x]`. A width such as `05` fills up with
+/// `[align][width][.precision][?|x|X]`. A width such as `05` fills up with
 /// zeros, which is the alignment `0`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spec {
@@ -701,7 +701,7 @@ pub struct Spec {
 
 pub fn parse_spec(spec: &str) -> Option<Spec> {
     let mut chars: Vec<char> = spec.chars().collect();
-    let kind = chars.last().copied().filter(|c| matches!(c, '?' | 'x'));
+    let kind = chars.last().copied().filter(|c| matches!(c, '?' | 'x' | 'X'));
 
     if kind.is_some() {
         chars.pop();

@@ -346,9 +346,13 @@ impl<'a> Checker<'a> {
             match (name, &ret) {
                 ("abs" | "pow" | "sum", _) => self.int_ops.push((span.clone(), (*ret).clone())),
                 _ if key == "int" => self.int_ops.push((span.clone(), rt.clone())),
-                ("parse", t) => {
+                ("parse" | "parse_base", t) => {
                     if let Ty::Con(_, parts) = &**t {
                         self.int_ops.push((span.clone(), parts[0].clone()));
+
+                        if name == "parse_base" {
+                            self.require_kind(&parts[0], Kind::Int, span, "`parse_base`");
+                        }
                     }
                 }
                 _ => {}
@@ -872,14 +876,23 @@ impl<'a> Checker<'a> {
 }
 
 /// The methods of a String that look for a text or a character.
-const SEARCHES: &[&str] =
-    &["contains", "starts_with", "ends_with", "find", "split", "split_once", "strip_prefix", "strip_suffix"];
+const SEARCHES: &[&str] = &[
+    "contains",
+    "starts_with",
+    "ends_with",
+    "find",
+    "find_from",
+    "split",
+    "split_once",
+    "strip_prefix",
+    "strip_suffix",
+];
 
 /// Every name that `builtin_method` or `builtin_static` knows, without those of
 /// `Intrinsics`, which only the library uses.
 const BUILT_IN: &str =
-    "len is_empty lower upper trim trim_start trim_end clone share lines words chars bytes parse push_str push clear \
-    contains starts_with ends_with split replace repeat find get count pop first last iter collect sum max min \
+    "len is_empty lower upper trim trim_start trim_end clone share lines words chars bytes parse parse_base push_str push clear \
+    contains starts_with ends_with split replace repeat find find_from get count pop first last iter collect sum max min \
     reverse reversed sort enumerate insert remove map filter filter_map flat_map take_while skip_while chunks windows \
     fold any all join zip sort_by sort_with swap split_off \
     extend take skip read write drop_in_place add copy_from as_const is_null spawn spawn_isolated load store \
@@ -936,6 +949,8 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("String", "replace") => "String -> String -> String -> String",
         ("String", "repeat") => "String -> usize -> String",
         ("String", "find") => "String -> String -> usize?",
+        ("String", "find_from") => "String -> usize -> String -> usize?",
+        ("String", "parse_base") => "String -> u32 -> Result<N, String>",
         ("String", "get") => "String -> Range<usize> -> &String?",
         ("Vector", "len" | "count") => "Vector<T> -> usize",
         ("Vector", "is_empty") => "Vector<T> -> bool",

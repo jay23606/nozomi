@@ -25,7 +25,7 @@ pub type Span = std::ops::Range<usize>;
 /// Every stand-in.
 pub const STAND_INS: &[&str] = &[
     "print x", "eprint x", "log x", "drop x", "replace &mut x y",
-    "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push clear contains starts_with ends_with split replace repeat find get",
+    "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push clear contains starts_with ends_with split replace repeat find find_from parse_base get",
     "Vector: len is_empty pop first last clone share sum count max min reverse reversed sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with extend take skip",
     "Map: len is_empty keys values clone get get_mut insert remove contains_key",
     "integers: abs pow min max; floats: sqrt abs floor ceil round ieee_eq min max mul_add total_cmp; char: is_digit is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit lower upper",
@@ -249,8 +249,15 @@ pub fn format_spec<'a>(v: &Value<'a>, spec: Option<&str>, ty: Option<&str>, span
 
     let body = match (spec.kind, v, spec.precision) {
         (Some('?'), ..) => debug(v),
-        (Some(_), Value::Int(_) | Value::Large(_), _) => hex(v.as_whole().expect("a whole number"), ty, span)?,
-        (Some(_), ..) => return err(span, format!("`x` needs an integer, found {}", v.type_name())),
+        (Some(kind), Value::Int(_) | Value::Large(_), _) => {
+            let digits = hex(v.as_whole().expect("a whole number"), ty, span)?;
+            if kind == 'X' {
+                digits.to_uppercase()
+            } else {
+                digits
+            }
+        }
+        (Some(kind), ..) => return err(span, format!("`{kind}` needs an integer, found {}", v.type_name())),
         (None, Value::Float(f), Some(p)) => format!("{f:.p$}"),
         (None, Value::Single(f), Some(p)) => format!("{f:.p$}"),
         (None, _, Some(_)) => return err(span, format!("a precision needs a float, found {}", v.type_name())),
@@ -787,6 +794,8 @@ const WITH_ARGS: &[&str] = &[
     "str.replace",
     "str.repeat",
     "str.find",
+    "str.find_from",
+    "str.parse_base",
     "list.push",
     "list.get",
     "list.contains",
@@ -1110,6 +1119,23 @@ pub fn call<'a>(
         "str.repeat" => Ok(Value::str(as_str(&r, span)?.repeat(size(as_int(&a(0)?, span)?.max(0))))),
         "str.find" => {
             Ok(Value::option(as_str(&r, span)?.find(as_str(&a(0)?, span)?.as_str()).map(|i| Value::Int(i as i64))))
+        }
+        "str.find_from" => {
+            let (text, word) = (as_str(&r, span)?, as_str(&a(1)?, span)?);
+            let start = a(0)?.as_whole().and_then(|n| usize::try_from(n).ok()).unwrap_or(usize::MAX);
+            // The place can be inside a character, so this looks at bytes.
+            let places = start..(text.len() + 1).saturating_sub(word.len());
+            let place = places.into_iter().find(|&at| text.as_bytes()[at..].starts_with(word.as_bytes()));
+            Ok(Value::option(place.map(|at| Value::Int(at as i64))))
+        }
+        "str.parse_base" => {
+            let (text, base) = (as_str(&r, span)?, as_int(&a(0)?, span)?);
+            let base = u32::try_from(base).ok().filter(|base| (2..=36).contains(base));
+            let Some(base) = base else { return err(span, "a base is a number from 2 to 36") };
+            let of = it.int_ops.get(span).map_or("i64", |t| t.name);
+            let whole = by_int_type!(of, T => T::from_str_radix(text.trim(), base).ok().map(Whole::from));
+            let wrong = || Value::err(Value::str(format!("`{text}` is not a number with base {base}")));
+            Ok(whole.map_or_else(wrong, |n| Value::ok(Value::whole(n))))
         }
         "str.get" => {
             let (Value::Str(s), Value::Range(range)) = (&r, a(0)?) else {
