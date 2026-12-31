@@ -1,6 +1,7 @@
 //! Shared AST navigation, symbol indexing, type formatting, and doc comment
 //! extraction for `hover` and `definition`.
 
+use crate::lsp::references::is_in_hole;
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{expr_kind_tag, Analysis};
@@ -1832,6 +1833,14 @@ fn resolve_word_in_scope<'a>(
     offset: usize,
 ) -> Option<Resolved<'a>> {
     let (word, word_span) = word_at(file_text, offset)?;
+
+    // A word in a comment or in the text of a string is not a name in the
+    // program, however it is spelled: `// print` and `"print"` hover as
+    // nothing. In a `#{…}` hole it is code again.
+    if !is_code_word(file_text, &word_span) {
+        return None;
+    }
+
     let gspan = file_range.start + word_span.start..file_range.start + word_span.end;
     let after = file_text[word_span.end..].trim_start();
 
@@ -1898,13 +1907,56 @@ fn resolve_word_in_scope<'a>(
         .filter(is_seen)
         .or_else(|| resolve_module_name(analysis, scope, word, gspan.clone()))
         // Nothing of the program has this name, so it may be the language's.
-        .or_else(|| language_name(word, gspan))
+        .or_else(|| language_name(file_text, &word_span, word, gspan))
+}
+
+/// Is the word at `span` written as code: an identifier token of its own, or
+/// inside the `#{…}` hole of a text? Not in a comment, not in the text of a
+/// string, and not part of a larger token such as a lifetime.
+fn is_code_word(text: &str, span: &Span) -> bool {
+    let lexed = lex(text);
+
+    if lexed.trivia.iter().any(|t| t.kind.is_comment() && t.range.start < span.end && span.start < t.range.end) {
+        return false;
+    }
+
+    lexed.tokens.iter().any(|t| match t.kind {
+        TokenKind::Ident => t.range == *span,
+        TokenKind::Literal => {
+            t.range.start < span.start && span.end < t.range.end && is_in_hole(&text[t.range.start..span.start])
+        }
+        _ => false,
+    })
 }
 
 /// A name that the language itself gives, with one short sentence about it:
 /// the functions that need no module, the variants of `Option` and `Result`,
 /// and the types that are written the same in every program.
-fn language_name<'a>(word: &str, at_span: Span) -> Option<Resolved<'a>> {
+fn language_name<'a>(file_text: &str, word_span: &Span, word: &str, at_span: Span) -> Option<Resolved<'a>> {
+    // A name being declared is the program's, not the language's, even when
+    // the declaration is too broken for the tree to hold it: `struct print`,
+    // `val Ok`, `type usize`. (`let Ok value = …` is a pattern, not a
+    // declaration of `Ok`, so `let` is not in this list.)
+    let lexed = lex(file_text);
+    let before = lexed.tokens.iter().rev().find(|t| t.range.end <= word_span.start);
+
+    if let Some(before) = before {
+        if matches!(
+            before.kind,
+            TokenKind::Keyword(
+                Keyword::Val
+                    | Keyword::Struct
+                    | Keyword::Enum
+                    | Keyword::Trait
+                    | Keyword::Const
+                    | Keyword::Type
+                    | Keyword::Impl
+            )
+        ) {
+            return None;
+        }
+    }
+
     let language =
         |code: String, doc: &str| Some(Resolved::Language { code, doc: doc.to_string(), at_span: at_span.clone() });
 

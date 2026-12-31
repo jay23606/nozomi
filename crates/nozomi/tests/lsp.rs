@@ -1747,6 +1747,47 @@ let main () =
 }
 
 #[test]
+fn hover_leaves_words_that_are_not_names_alone() {
+    let dir = workspace("hover-not-names");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let source = "\
+let main () =
+  // print, Ok and usize in a comment
+  let _text = \"print, Ok and usize in a text\"
+  let n = 3
+  print \"#{Ok n}\"
+  let _missing = missing.print
+  let print = 3
+  let _shadow = print
+";
+    c.did_open(&uri, 1, source);
+
+    // The same spellings in a comment and in a text are not names.
+    for (line, word) in [
+        ("// print, Ok and usize", "print"),
+        ("// print, Ok and usize", "Ok"),
+        ("// print, Ok and usize", "usize"),
+        ("let _text = \"print, Ok and usize", "print"),
+        ("let _text = \"print, Ok and usize", "Ok"),
+        ("let _text = \"print, Ok and usize", "usize"),
+        // Nor is a field of something that does not resolve.
+        ("let _missing = missing.print", "print"),
+    ] {
+        assert_eq!(hover_text(&mut c, &uri, source, line, word), "", "`{word}` in `{line}`");
+    }
+
+    // In a hole it is code again, and a `print` of your own is yours.
+    let hole = hover_text(&mut c, &uri, source, "print \"#{Ok n}\"", "Ok");
+    assert!(hole.contains("Result.Ok"), "{hole}");
+    let shadow = hover_text(&mut c, &uri, source, "let _shadow = print", "print");
+    assert!(!shadow.contains("Writes a value"), "{shadow}");
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn completes_behind_pointers_and_locks() {
     let dir = workspace("completion-shared");
     let mut c = Client::start(&dir.join("std-cache"));
