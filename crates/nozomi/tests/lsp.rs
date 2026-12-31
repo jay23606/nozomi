@@ -1759,7 +1759,7 @@ let main () =
   let n = 3
   print \"#{Ok n}\"
   let _missing = missing.print
-  let print = 3
+  let print = 3usize
   let _shadow = print
 ";
     c.did_open(&uri, 1, source);
@@ -1778,11 +1778,28 @@ let main () =
         assert_eq!(hover_text(&mut c, &uri, source, line, word), "", "`{word}` in `{line}`");
     }
 
-    // In a hole it is code again, and a `print` of your own is yours.
+    // In a hole it is code again, and a `print` of your own is yours:
+    // the hover is the local `let`, with its type, not the language's.
     let hole = hover_text(&mut c, &uri, source, "print \"#{Ok n}\"", "Ok");
     assert!(hole.contains("Result.Ok"), "{hole}");
     let shadow = hover_text(&mut c, &uri, source, "let _shadow = print", "print");
+    assert!(shadow.contains("let print: usize"), "{shadow}");
     assert!(!shadow.contains("Writes a value"), "{shadow}");
+
+    // A name being declared is the program's, not the language's, even
+    // when the declaration is too broken to hold: none of these may
+    // show the language hover for the spelling.
+    let broken_uri = path_to_uri(&dir.join("broken.nz"));
+    let broken = "struct print\nval Ok\ntype usize\n";
+    c.did_open(&broken_uri, 1, broken);
+    for (line, word, language) in [
+        ("struct print", "print", "Writes a value"),
+        ("val Ok", "Ok", "A Result that worked"),
+        ("type usize", "usize", "A whole number without a sign"),
+    ] {
+        let hover = hover_text(&mut c, &broken_uri, broken, line, word);
+        assert!(!hover.contains(language), "`{word}` in `{line}`: {hover}");
+    }
 
     assert_eq!(c.shutdown_and_exit(), 0);
 }
